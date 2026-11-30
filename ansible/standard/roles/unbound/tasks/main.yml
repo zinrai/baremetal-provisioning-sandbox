@@ -1,0 +1,7 @@
+---
+- name: Ensure unbound is installed
+  ansible.builtin.apt:
+    name: unbound
+    state: present
+  tags:
+    - unbound

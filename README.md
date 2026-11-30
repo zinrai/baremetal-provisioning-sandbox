@@ -19,12 +19,14 @@ flowchart TB
       mi["metal-install<br/>renders per-node artifacts"]
       art["artifact<br/>nginx + metal-bootstrap"]
       dagu["dagu<br/>provision workflow"]
+      dns["unbound x2<br/>DNS resolvers"]
     end
     bmc["execbmc x2 on the host<br/>one Redfish BMC per VM"]
     svc0["svc0 (10.0.20.0/24, isolated)<br/>service network, no DHCP"]
   end
 
   guest -->|"DHCP + boot_url"| fd
+  guest -->|"DNS"| dns
   fd <-->|"leases / config"| cs
   guest -->|"HTTP: iPXE + boot images + configs"| art
   art -->|"reverse-proxy /configs, /nodes"| mi
@@ -62,7 +64,7 @@ host.
 
 ```
 sudo netshed create -config network.yaml            # prov0 + svc0 bridges
-sudo declxc create  -f containers.yaml              # 9 stopped containers
+sudo declxc create  -f containers.yaml              # 11 stopped containers
 
 # seed each rootfs: your SSH key for root, sshd + python3 for Ansible, and reset
 # networking to loopback only so the guest does not run a DHCP client on eth0
@@ -83,6 +85,7 @@ Each playbook is self-contained (its own `ansible.cfg`, `inventory`, and
 `group_vars`). Run them in order:
 
 ```
+cd ansible/unbound       && ansible-playbook unbound.yml       && cd -
 cd ansible/consul-server && ansible-playbook consul-server.yml && cd -
 cd ansible/fleet-dhcpd   && ansible-playbook fleet-dhcpd.yml   && cd -
 cd ansible/metal-install && ansible-playbook metal-install.yml && cd -

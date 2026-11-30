@@ -1,0 +1,5 @@
+---
+unbound_conf:
+  # Clients allowed to query: the provisioning network, where fleet-dhcpd
+  # hands these resolvers out.
+  access_control: "10.0.10.0/24"

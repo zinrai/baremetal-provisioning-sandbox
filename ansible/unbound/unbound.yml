@@ -1,0 +1,6 @@
+---
+- hosts: unbound
+  become: true
+  roles:
+    - apt_update
+    - unbound_conf

@@ -1,0 +1,15 @@
+---
+# A drop-in next to the package's own files, not over unbound.conf: the
+# package's trust anchor and remote-control settings stay as shipped.
+- name: Ensure unbound serves the provisioning network
+  ansible.builtin.template:
+    src: "etc/unbound/unbound.conf.d/provisioning.conf.j2"
+    dest: "/etc/unbound/unbound.conf.d/provisioning.conf"
+    owner: root
+    group: root
+    mode: "0644"
+    validate: "unbound-checkconf %s"
+  notify:
+    - restart unbound
+  tags:
+    - unbound_conf

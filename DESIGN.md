@@ -41,7 +41,7 @@ segment.
 
 ## Nodes
 
-Nine LXC containers on `prov0`, declared with static IPs in
+Eleven LXC containers on `prov0`, declared with static IPs in
 [`containers.yaml`](containers.yaml):
 
 | Container | IP | Runs |
@@ -51,6 +51,7 @@ Nine LXC containers on `prov0`, declared with static IPs in
 | metal-install      | 10.0.10.31 | `metal-install server` |
 | artifact           | 10.0.10.41 | nginx + metal-bootstrap |
 | dagu               | 10.0.10.51 | dagu (web UI on :8080) + driver scripts |
+| unbound-0..1       | 10.0.10.61-.62 | Unbound, the DNS resolvers DHCP hands out |
 
 DHCP range on `prov0` is 10.0.10.100-.200, offered to the QEMU VM. The host
 holds 10.0.10.1 and does outbound NAT.
@@ -157,6 +158,16 @@ install is the driver's job, not the installer's.
 - **Three OSes, one machine.** metal-install's data pairs `qemu_vm` with
   `debian13`, `almalinux100` and `ubuntu2404`; each installer ends in power
   off, which is how the DAG learns the install finished, whatever the OS.
+- **The lab resolves through its own DNS.** fleet-dhcpd hands out the two
+  Unbound containers, which recurse from the root, not public resolvers. A
+  node's lookups then stay on prov0: glibc sends A and AAAA from one socket,
+  and on a path that drops one of the two answers every lookup waits out a
+  timeout, which turned each file the Debian installer fetches into five
+  seconds. Two resolvers keep lookups working when one is down, not always
+  fast: clients try the first in order. A stopped Unbound refuses the port and
+  the client moves on at once; a resolver whose host is down does not answer,
+  and every lookup waits out a five-second timeout first. DHCP cannot change
+  the client's order or timeout.
 - **qemu_vm has no NICs or bonds.** A VM has no fixed PCI-to-NIC mapping, so the
   machine profile leaves them empty: the udev and network post scripts render to
   no-ops, and the installer uses DHCP on the provisioning bridge.

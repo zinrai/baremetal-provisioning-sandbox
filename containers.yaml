@@ -5,7 +5,8 @@
 #   sudo declxc stop    -f containers.yaml
 #   sudo declxc destroy -f containers.yaml
 #
-# 3 Consul servers + 3 fleet-dhcpd + 1 metal-install + 1 artifact + 1 dagu, all
+# 3 Consul servers + 3 fleet-dhcpd + 1 metal-install + 1 artifact + 1 dagu +
+# 2 unbound, all
 # on the provisioning bridge (prov0, 10.0.10.1/24) with static IPs. declxc does
 # not provision inside the container; Ansible does that (see ansible/). The bridge
 # is a host prerequisite created with github.com/zinrai/netshed (network.yaml).
@@ -83,4 +84,20 @@ containers:
       - type: veth
         interface: prov0
         ipv4_address: 10.0.10.51/24
+        ipv4_gateway: 10.0.10.1
+
+  - name: unbound-0
+    lxc_create_args: -t debian -- -r bookworm -a amd64
+    networks:
+      - type: veth
+        interface: prov0
+        ipv4_address: 10.0.10.61/24
+        ipv4_gateway: 10.0.10.1
+
+  - name: unbound-1
+    lxc_create_args: -t debian -- -r bookworm -a amd64
+    networks:
+      - type: veth
+        interface: prov0
+        ipv4_address: 10.0.10.62/24
         ipv4_gateway: 10.0.10.1

@@ -1,0 +1,10 @@
+---
+# Restart, not reload: a reload rereads the config but keeps the sockets it
+# has, so a changed interface would not be listened on. The cache a restart
+# drops is the only state, and the next lookups rebuild it.
+- name: restart unbound
+  ansible.builtin.service:
+    name: unbound
+    state: restarted
+  tags:
+    - unbound

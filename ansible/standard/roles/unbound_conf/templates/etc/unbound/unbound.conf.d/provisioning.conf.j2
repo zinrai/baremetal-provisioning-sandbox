@@ -1,0 +1,10 @@
+# Recursive resolver for the provisioning network, handed out by fleet-dhcpd.
+#
+# Recursion from the root, not forwarding to a public resolver: the lab then
+# depends on no particular resolver, only on outbound DNS.
+server:
+    interface: {{ ansible_host }}
+    access-control: {{ unbound_conf.access_control }} allow
+    # No IPv6 upstream: prov0's NAT is IPv4 only, and queries to IPv6
+    # nameservers would each wait out a timeout.
+    do-ip6: no

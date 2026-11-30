@@ -1,0 +1,6 @@
+[unbound]
+unbound-0 ansible_host=10.0.10.61
+unbound-1 ansible_host=10.0.10.62
+
+[unbound:vars]
+ansible_user=root

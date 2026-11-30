@@ -1,0 +1,10 @@
+host: "{{ dagu_conf.host }}"
+port: {{ dagu_conf.port }}
+paths:
+  dags_dir: "{{ dagu_conf.dags_dir }}"
+  data_dir: "{{ dagu_conf.data_dir }}"
+  log_dir: "{{ dagu_conf.log_dir }}"
+# No auth, as metal-install has none: the UI is reachable only from the lab
+# bridge, and builtin auth would need an admin account created by hand.
+auth:
+  mode: none

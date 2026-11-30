@@ -1,0 +1,6 @@
+---
+- hosts: dagu
+  become: true
+  roles:
+    - dagu_conf
+    - dagu_enable

@@ -1,0 +1,35 @@
+---
+- name: Ensure dagu directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ dagu_conf.config | dirname }}"
+    - "{{ dagu_conf.dags_dir }}"
+    - "{{ dagu_conf.data_dir }}"
+    - "{{ dagu_conf.log_dir }}"
+  tags:
+    - dagu_conf
+
+- name: Ensure dagu config matches this deployment
+  ansible.builtin.template:
+    src: "root/.config/dagu/config.yaml.j2"
+    dest: "{{ dagu_conf.config }}"
+    owner: root
+    group: root
+    mode: "0644"
+  tags:
+    - dagu_conf
+
+- name: Ensure dagu systemd unit is installed
+  ansible.builtin.template:
+    src: "etc/systemd/system/dagu.service.j2"
+    dest: "/etc/systemd/system/dagu.service"
+    owner: root
+    group: root
+    mode: "0644"
+  tags:
+    - dagu_conf

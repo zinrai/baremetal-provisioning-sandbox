@@ -1,0 +1,9 @@
+---
+- name: Ensure dagu is enabled and running
+  ansible.builtin.systemd:
+    name: dagu
+    enabled: true
+    state: started
+    daemon_reload: true
+  tags:
+    - dagu_enable

@@ -2,9 +2,9 @@
 
 A bare-metal provisioning system (metal-install, metal-bootstrap, fleet-dhcpd)
 reproduced on LXC containers, driving a QEMU virtual machine through a real
-unattended install. The VM has a Redfish BMC (execbmc), and the install is
-driven through it. See [DESIGN.md](DESIGN.md) for the install sequence and the
-node/network detail.
+unattended install. The VM has a Redfish BMC (execbmc), and a workflow engine
+(dagu) sequences the install through it. See [DESIGN.md](DESIGN.md) for the
+install sequence and the node/network detail.
 
 ```mermaid
 flowchart TB
@@ -17,6 +17,7 @@ flowchart TB
       cs["consul-server x3<br/>KV: leases + config"]
       mi["metal-install<br/>renders per-node artifacts"]
       art["artifact<br/>nginx + metal-bootstrap"]
+      dagu["dagu<br/>provision workflow"]
     end
     bmc["execbmc on the host<br/>Redfish BMC of the VM"]
     svc0["svc0 (10.0.20.0/24, isolated)<br/>service network, no DHCP"]
@@ -26,6 +27,8 @@ flowchart TB
   fd <-->|"leases / config"| cs
   guest -->|"HTTP: iPXE + boot images + configs"| art
   art -->|"reverse-proxy /configs, /nodes"| mi
+  dagu -->|"register / deregister"| mi
+  dagu -->|"Redfish: boot device, power"| bmc
   bmc -->|"starts and stops"| guest
   guest ==>|"installed, powered off, moved"| svc0
 ```
@@ -50,7 +53,7 @@ Tools on PATH:
   BMC. It serves Redfish and runs `bmc/guest-power.py` (in this repo) to power
   the guest.
 
-metal-install, metal-bootstrap, and fleet-dhcpd are installed into the
+metal-install, metal-bootstrap, fleet-dhcpd, and dagu are installed into the
 containers by Ansible from their pinned releases; they are not needed on the
 host.
 
@@ -58,7 +61,7 @@ host.
 
 ```
 sudo netshed create -config network.yaml            # prov0 + svc0 bridges
-sudo declxc create  -f containers.yaml              # 8 stopped containers
+sudo declxc create  -f containers.yaml              # 9 stopped containers
 
 # seed each rootfs: your SSH key for root, sshd + python3 for Ansible, and reset
 # networking to loopback only so the guest does not run a DHCP client on eth0
@@ -83,6 +86,7 @@ cd ansible/consul-server && ansible-playbook consul-server.yml && cd -
 cd ansible/fleet-dhcpd   && ansible-playbook fleet-dhcpd.yml   && cd -
 cd ansible/metal-install && ansible-playbook metal-install.yml && cd -
 cd ansible/artifact      && ansible-playbook artifact.yml      && cd -
+cd ansible/dagu          && ansible-playbook dagu.yml          && cd -
 ```
 
 Order matters: fleet-dhcpd writes its config into Consul KV, so the Consul
@@ -101,6 +105,19 @@ by pointing `current` at an older release.
 
 ```
 sh deploy/deploy-metal-install-data.sh
+```
+
+## Deploy the workflow
+
+The provisioning workflow ([`dags/`](dags/)), the [`driver/`](driver/)
+scripts its steps run, and the Redfish password they read are content, not
+dagu's configuration: they are copied into the dagu container apart from
+Ansible (which owns the dagu binary, its config, and its unit). dagu rereads
+its DAGs on every run, so re-run this to ship a change, while no run is in
+flight.
+
+```
+sh deploy/deploy-dagu-workflow.sh
 ```
 
 ## Prepare boot artifacts
@@ -137,24 +154,25 @@ sudo journalctl -fu netboot-guest-525400123456
 
 ## Provision the guest
 
-Register the node with metal-install, power it off and PXE-boot it through
-Redfish, wait for the install to power it off, deregister it, and boot it from
-disk on svc0. From the repository root on the host:
+The `provision` DAG ([`dags/provision.yaml`](dags/provision.yaml)) registers
+the node with metal-install, powers it off and PXE-boots it through Redfish,
+waits for the install to power it off, deregisters it, and boots it from disk
+on svc0:
 
 ```
-BMC="--server https://10.0.10.1:8443 --username admin --password-file bmc/redfish-password --insecure"
-python3 driver/register.py --mac 52:54:00:12:34:56
-python3 driver/redfish.py boot $BMC --target Pxe --enabled Once
-python3 driver/redfish.py reset $BMC --type ForceOff
-python3 driver/redfish.py reset $BMC --type On
-python3 driver/redfish.py power $BMC --expect Off   # repeat until it exits 0
-python3 driver/deregister.py --mac 52:54:00:12:34:56
-python3 driver/redfish.py boot $BMC --target Hdd --enabled Continuous
-python3 driver/redfish.py reset $BMC --type On
+sudo lxc-attach -n dagu -- dagu start provision -- MAC=52:54:00:12:34:56
 ```
 
-`deregister.py` also cancels a pending install before it runs. See `--help` on
-each script for the flags.
+Runs and their step logs are in the web UI at `http://10.0.10.51:8080`. A
+run that fails, or that you stop (`sudo lxc-attach -n dagu -- dagu stop
+provision`), powers the guest off and deregisters it.
+
+Each step is one `driver/` script run once; dagu only orders, waits and
+retries. A step's `run:` line is also the command to run it by hand: on the
+host, from the repository root, set the DAG's `env:` values with `driver` for
+`/opt/driver` and `bmc/redfish-password` for the password file. `deregister.py`
+also cancels a pending install before it runs. See `--help` on each script for
+the flags.
 
 ## Verify
 

@@ -1,0 +1,11 @@
+---
+dagu_conf:
+  # dagu's default config path for root, not /etc/dagu: `dagu start` run in
+  # the container then reads the same DAGs and run history as the service,
+  # with no flags.
+  config: "/root/.config/dagu/config.yaml"
+  dags_dir: "/etc/dagu/dags"
+  data_dir: "/var/lib/dagu/data"
+  log_dir: "/var/lib/dagu/logs"
+  host: "0.0.0.0"
+  port: 8080

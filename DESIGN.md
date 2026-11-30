@@ -13,10 +13,12 @@ real install as the stand-in for a physical server.
   node and points it at the iPXE boot chain, with lease and config state in
   Consul KV.
 
-One more stands in for what a physical server carries:
+Two more stand in for what drives a physical server through that system:
 
 - [execbmc](https://github.com/zinrai/execbmc): the VM's BMC. It serves
   Redfish and turns power and boot device requests into commands.
+- [dagu](https://github.com/dagucloud/dagu): the workflow engine that
+  sequences an install through metal-install and the BMC.
 
 The substrate follows the netshed to declxc to deb-rootfs to Ansible pattern
 used by [hashicorp-nomad-sandbox](https://github.com/zinrai/hashicorp-nomad-sandbox)
@@ -39,7 +41,7 @@ segment.
 
 ## Nodes
 
-Eight LXC containers on `prov0`, declared with static IPs in
+Nine LXC containers on `prov0`, declared with static IPs in
 [`containers.yaml`](containers.yaml):
 
 | Container | IP | Runs |
@@ -48,6 +50,7 @@ Eight LXC containers on `prov0`, declared with static IPs in
 | fleet-dhcpd-0..2   | 10.0.10.21-.23 | Consul client + fleet-dhcpd |
 | metal-install      | 10.0.10.31 | `metal-install server` |
 | artifact           | 10.0.10.41 | nginx + metal-bootstrap |
+| dagu               | 10.0.10.51 | dagu (web UI on :8080) + driver scripts |
 
 DHCP range on `prov0` is 10.0.10.100-.200, offered to the QEMU VM. The host
 holds 10.0.10.1 and does outbound NAT.
@@ -60,8 +63,8 @@ install server is a separate step (`driver/register.py`).
 
 The VM's BMC, execbmc, runs on the host, since powering the VM means creating
 a tap and running qemu as root. It listens on the host's prov0 address,
-10.0.10.1:8443, as a BMC sits on a management network a provisioning system
-reaches.
+10.0.10.1:8443, where the dagu container reaches it as a provisioning system
+reaches a BMC on its management network.
 
 ## Flow
 
@@ -71,7 +74,7 @@ network like this:
 
 ```mermaid
 sequenceDiagram
-  participant W as driver
+  participant W as dagu
   participant B as execbmc
   participant G as QEMU VM (netboot-guest)
   participant F as fleet-dhcpd
@@ -107,10 +110,21 @@ install is the driver's job, not the installer's.
 
 ## Design decisions
 
+- **dagu sequences, the scripts act.** Each DAG step runs one `driver/` script
+  once. The scripts own the protocols (metal-install's API, Redfish, TLS,
+  auth) and classify the outcome into an exit code: 0 done, 1 a check whose
+  condition does not hold yet, 75 a temporary failure (connection, timeout,
+  5xx), 76 a permanent one (4xx). The DAG only orders the steps, repeats
+  checks on 1, retries on 75, and cleans up on failure. No script loops or
+  retries, and replacing dagu means rewriting the YAML only: each step's
+  `run:` line is also the command to run that step by hand.
 - **Power off, then on.** A node that is already running takes Reset On as a
   no-op and never PXE-boots, so provisioning sends ForceOff first; for a node
   that is off, ForceOff is a no-op. The same sequence then installs a new node
   and reinstalls a running one.
+- **Wait for On before waiting for Off.** Right after Reset On a BMC can still
+  report Off, and a workflow waiting for Off alone would take that for a
+  finished install. The DAG waits for On first, as it would with a real BMC.
 - **The guest runs in its own transient unit.** execbmc runs as
   `execbmc-guest`; a guest started from it with setsid would stay in its
   cgroup and die when execbmc stops. `bmc/guest-power.py` starts netboot-guest
@@ -151,3 +165,7 @@ install is the driver's job, not the installer's.
   execbmc generates a new one on every start, and managing a certificate is
   unrelated to the workflow under test. The Redfish password is the lab's
   fixed `netboot`, in `bmc/guest.json` and `bmc/redfish-password`.
+- dagu runs without authentication, as metal-install does; its UI is
+  reachable only from the lab bridge.
+- One guest, one BMC. The DAG takes the guest's MAC as a parameter, but the
+  BMC address is fixed in it.

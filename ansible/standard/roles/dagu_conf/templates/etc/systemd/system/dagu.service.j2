@@ -1,0 +1,15 @@
+[Unit]
+Description=dagu (workflow engine: web UI, scheduler and executor)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# User=root, though root is the default: systemd sets HOME only for a
+# configured user, and dagu finds its config under HOME.
+User=root
+ExecStart={{ dagu.bin }} start-all -c {{ dagu_conf.config }}
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

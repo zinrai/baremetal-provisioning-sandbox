@@ -1,0 +1,5 @@
+[dagu]
+dagu ansible_host=10.0.10.51
+
+[dagu:vars]
+ansible_user=root

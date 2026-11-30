@@ -1,0 +1,8 @@
+---
+dagu:
+  version: "2.27.0"
+  url: "https://github.com/dagucloud/dagu/releases/download/v2.27.0/dagu_2.27.0_linux_amd64.tar.gz"
+  # One directory per version, so a version bump unpacks next to the old one
+  # and `creates` keeps a rerun from fetching again.
+  dir: "/opt/dagu/2.27.0"
+  bin: "/usr/local/bin/dagu"

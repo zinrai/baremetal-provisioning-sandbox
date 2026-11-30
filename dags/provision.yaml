@@ -1,0 +1,100 @@
+# Provision the guest through its BMC: install it on prov0, then boot it
+# from disk on svc0.
+#
+#   dagu start provision -- MAC=52:54:00:12:34:56
+#
+# Each step is one driver/ script run once. The scripts own the protocols
+# and classify the outcome into an exit code; this file owns only the order,
+# the waiting and the retries:
+#
+#   0   done, or the checked condition holds
+#   1   a check whose condition does not hold yet: repeated
+#   75  temporary failure (connection, timeout, 5xx): retried
+#   76  permanent failure (4xx): the run fails
+
+type: chain
+
+params:
+  - name: MAC
+    required: true
+
+env:
+  - DRIVER: /opt/driver
+  - METAL_INSTALL: http://10.0.10.31:8080
+  - BMC: --server https://10.0.10.1:8443 --username admin --password-file /etc/driver/redfish-password --insecure
+
+defaults:
+  retry_policy:
+    limit: 5
+    interval_sec: 5
+    backoff: true
+    exit_code: [75]
+
+steps:
+  - id: register
+    run: ${DRIVER}/register.py --mac ${MAC} --server ${METAL_INSTALL}
+
+  - id: boot_pxe
+    run: ${DRIVER}/redfish.py boot ${BMC} --target Pxe --enabled Once
+
+  # Off before On: a node that is already running would take Reset On as a
+  # no-op and never PXE-boot. For a node that is off, ForceOff is a no-op.
+  - id: power_off_before_install
+    run: ${DRIVER}/redfish.py reset ${BMC} --type ForceOff
+
+  - id: wait_power_off
+    run: ${DRIVER}/redfish.py power ${BMC} --expect Off
+    repeat_policy:
+      repeat: while
+      exit_code: [1]
+      interval_sec: 2
+      limit: 30
+
+  - id: power_on_install
+    run: ${DRIVER}/redfish.py reset ${BMC} --type On
+
+  # On before Off: right after Reset On, PowerState can still read Off, and
+  # waiting for Off alone would take that for a finished install.
+  - id: wait_install_started
+    run: ${DRIVER}/redfish.py power ${BMC} --expect On
+    repeat_policy:
+      repeat: while
+      exit_code: [1]
+      interval_sec: 2
+      limit: 30
+
+  # A finished install powers the guest off. The limit is the install
+  # timeout: 120 checks 30 seconds apart.
+  - id: wait_install_finished
+    run: ${DRIVER}/redfish.py power ${BMC} --expect Off
+    repeat_policy:
+      repeat: while
+      exit_code: [1]
+      interval_sec: 30
+      limit: 120
+
+  # metal-install does not track completion; the caller deregisters.
+  - id: deregister
+    run: ${DRIVER}/deregister.py --mac ${MAC} --server ${METAL_INSTALL}
+
+  - id: boot_disk
+    run: ${DRIVER}/redfish.py boot ${BMC} --target Hdd --enabled Continuous
+
+  - id: power_on_service
+    run: ${DRIVER}/redfish.py reset ${BMC} --type On
+
+  - id: wait_service_up
+    run: ${DRIVER}/redfish.py power ${BMC} --expect On
+    repeat_policy:
+      repeat: while
+      exit_code: [1]
+      interval_sec: 2
+      limit: 30
+
+# On a failed or stopped run, leave no half-installed guest running and no
+# registration that would reinstall the node on its next PXE boot. `;`, not
+# `&&`: deregister even when the power off fails.
+handler_on:
+  failure: &cleanup
+    run: ${DRIVER}/redfish.py reset ${BMC} --type ForceOff; ${DRIVER}/deregister.py --mac ${MAC} --server ${METAL_INSTALL}
+  abort: *cleanup

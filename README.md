@@ -2,7 +2,8 @@
 
 A bare-metal provisioning system (metal-install, metal-bootstrap, fleet-dhcpd)
 reproduced on LXC containers, driving a QEMU virtual machine through a real
-unattended install. See [DESIGN.md](DESIGN.md) for the install sequence and the
+unattended install. The VM has a Redfish BMC (execbmc), and the install is
+driven through it. See [DESIGN.md](DESIGN.md) for the install sequence and the
 node/network detail.
 
 ```mermaid
@@ -17,6 +18,7 @@ flowchart TB
       mi["metal-install<br/>renders per-node artifacts"]
       art["artifact<br/>nginx + metal-bootstrap"]
     end
+    bmc["execbmc on the host<br/>Redfish BMC of the VM"]
     svc0["svc0 (10.0.20.0/24, isolated)<br/>service network, no DHCP"]
   end
 
@@ -24,6 +26,7 @@ flowchart TB
   fd <-->|"leases / config"| cs
   guest -->|"HTTP: iPXE + boot images + configs"| art
   art -->|"reverse-proxy /configs, /nodes"| mi
+  bmc -->|"starts and stops"| guest
   guest ==>|"installed, powered off, moved"| svc0
 ```
 
@@ -43,6 +46,9 @@ Tools on PATH:
 - [netboot-guest](https://github.com/zinrai/netboot-guest), the QEMU guest under
   test. Registration with metal-install is separate (`driver/register.py` and
   `deregister.py`, in this repo, stdlib only).
+- [execbmc](https://github.com/zinrai/execbmc) v0.4.0 or later, the guest's
+  BMC. It serves Redfish and runs `bmc/guest-power.py` (in this repo) to power
+  the guest.
 
 metal-install, metal-bootstrap, and fleet-dhcpd are installed into the
 containers by Ansible from their pinned releases; they are not needed on the
@@ -107,30 +113,48 @@ present and verifies sha256), so this is safe to re-run.
 sudo lxc-attach -n artifact -- metal-bootstrap -config /etc/metal-bootstrap/config.yaml
 ```
 
-## Drive the baremetal VM
+## Start the guest's BMC
 
-Two roles: the external system that registers and deregisters the node with
-metal-install ([`driver/register.py`](driver/register.py) and
-[`deregister.py`](driver/deregister.py), lab specific, stdlib only), and the
-QEMU guest under test (`netboot-guest`, a separate tool). netboot-guest knows
-nothing about metal-install; registration is what couples a boot to an install.
+execbmc is the guest's BMC: it serves Redfish on `10.0.10.1:8443`, the host's
+prov0 address, and runs `bmc/guest-power.py` for power operations. Run it from
+the repository root, which the paths in [`bmc/guest.json`](bmc/guest.json) are
+relative to, as a transient unit so it keeps running like a BMC does:
 
 ```
-# register the node with metal-install (POST /nodes); runs as your user
+sudo systemd-run --unit execbmc-guest --working-directory "$PWD" \
+  --property RuntimeDirectory=execbmc execbmc -config bmc/guest.json
+```
+
+Power on starts netboot-guest in its own unit, `netboot-guest-525400123456`,
+as the boot device selects: a PXE boot installs on prov0 (`netboot-guest.py
+install`), any other boot brings the installed disk up on svc0
+(`netboot-guest.py up`). The disk is `./guest.qcow2`. The guest's serial
+console is that unit's journal:
+
+```
+sudo journalctl -fu netboot-guest-525400123456
+```
+
+## Provision the guest
+
+Register the node with metal-install, power it off and PXE-boot it through
+Redfish, wait for the install to power it off, deregister it, and boot it from
+disk on svc0. From the repository root on the host:
+
+```
+BMC="--server https://10.0.10.1:8443 --username admin --password-file bmc/redfish-password --insecure"
 python3 driver/register.py --mac 52:54:00:12:34:56
-
-# provision: net-boot on prov0, wait for the install to finish and power off
-sudo netboot-guest.py install --mac 52:54:00:12:34:56 --disk ./guest.qcow2 --bridge prov0
-
-# the install is done and the VM is off. deregister the node (metal-install does
-# not track completion, the caller does), then bring the guest up on svc0
+python3 driver/redfish.py boot $BMC --target Pxe --enabled Once
+python3 driver/redfish.py reset $BMC --type ForceOff
+python3 driver/redfish.py reset $BMC --type On
+python3 driver/redfish.py power $BMC --expect Off   # repeat until it exits 0
 python3 driver/deregister.py --mac 52:54:00:12:34:56
-sudo netboot-guest.py up --mac 52:54:00:12:34:56 --disk ./guest.qcow2 --bridge svc0
+python3 driver/redfish.py boot $BMC --target Hdd --enabled Continuous
+python3 driver/redfish.py reset $BMC --type On
 ```
 
-`deregister.py` also cancels a pending install before it runs. See
-`netboot-guest.py <cmd> --help`, `python3 driver/register.py --help`, and
-`python3 driver/deregister.py --help` for the flags.
+`deregister.py` also cancels a pending install before it runs. See `--help` on
+each script for the flags.
 
 ## Verify
 
@@ -148,13 +172,21 @@ curl http://10.0.10.41/configs/52-54-00-12-34-56/boot.ipxe
 curl -I http://10.0.10.41/images/debian/13/install.amd/linux
 ```
 
-During `install`, watch the serial console: DHCP from fleet-dhcpd, the iPXE
-chain, then the Debian installer, ending in power off. metal-install keeps
-listing the node until you deregister it (`GET /nodes`).
+```
+# the guest's power state through its BMC
+python3 driver/redfish.py power --server https://10.0.10.1:8443 --username admin \
+  --password-file bmc/redfish-password --insecure --expect On
+```
+
+During the install, watch the serial console (`journalctl -fu
+netboot-guest-525400123456`): DHCP from fleet-dhcpd, the iPXE chain, then the
+Debian installer, ending in power off. metal-install keeps listing the node
+until it is deregistered (`GET /nodes`).
 
 ## Tear down
 
 ```
+sudo systemctl stop netboot-guest-525400123456 execbmc-guest
 sudo netboot-guest.py delete --mac 52:54:00:12:34:56 --disk ./guest.qcow2
 sudo declxc destroy -f containers.yaml
 sudo netshed delete  -config network.yaml

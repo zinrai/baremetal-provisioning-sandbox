@@ -13,6 +13,11 @@ real install as the stand-in for a physical server.
   node and points it at the iPXE boot chain, with lease and config state in
   Consul KV.
 
+One more stands in for what a physical server carries:
+
+- [execbmc](https://github.com/zinrai/execbmc): the VM's BMC. It serves
+  Redfish and turns power and boot device requests into commands.
+
 The substrate follows the netshed to declxc to deb-rootfs to Ansible pattern
 used by [hashicorp-nomad-sandbox](https://github.com/zinrai/hashicorp-nomad-sandbox)
 and [incus-sandbox](https://github.com/zinrai/incus-sandbox). The Consul roles
@@ -53,6 +58,11 @@ The QEMU VM is not a container. It is driven by
 generic and knows nothing about metal-install; registering the node with the
 install server is a separate step (`driver/register.py`).
 
+The VM's BMC, execbmc, runs on the host, since powering the VM means creating
+a tap and running qemu as root. It listens on the host's prov0 address,
+10.0.10.1:8443, as a BMC sits on a management network a provisioning system
+reaches.
+
 ## Flow
 
 With the substrate up and the boot images fetched by metal-bootstrap into the
@@ -61,7 +71,8 @@ network like this:
 
 ```mermaid
 sequenceDiagram
-  participant D as driver
+  participant W as driver
+  participant B as execbmc
   participant G as QEMU VM (netboot-guest)
   participant F as fleet-dhcpd
   participant C as consul KV
@@ -69,9 +80,11 @@ sequenceDiagram
   participant M as metal-install
 
   Note over A,M: artifact (nginx) is the HTTP front and reverse-proxies /configs and /nodes to metal-install
-  D->>M: register.py POST /nodes
+  W->>M: register.py POST /nodes
   M->>M: render per-node artifacts
-  Note over G,F: netboot-guest powers the VM on, PXE-boots it on prov0
+  W->>B: Redfish PATCH Boot Pxe Once
+  W->>B: Redfish Reset ForceOff, then On
+  B->>G: guest-power.py on: netboot-guest install on prov0
   G->>F: DHCP discover
   F->>C: read DHCP config
   F->>G: DHCP offer + boot_url
@@ -82,8 +95,11 @@ sequenceDiagram
   A->>G: boot.ipxe
   G->>A: kernel, initrd, ISO (/images) and preseed (/configs)
   G->>G: unattended install, post scripts, power off
-  D->>M: deregister.py DELETE /nodes
-  Note over G: netboot-guest moves the VM to svc0, it boots from disk
+  W->>B: Redfish GET PowerState until Off
+  W->>M: deregister.py DELETE /nodes
+  W->>B: Redfish PATCH Boot Hdd Continuous
+  W->>B: Redfish Reset On
+  B->>G: guest-power.py on: netboot-guest up on svc0
 ```
 
 metal-install does not track completion: deregistering the node after the
@@ -91,6 +107,19 @@ install is the driver's job, not the installer's.
 
 ## Design decisions
 
+- **Power off, then on.** A node that is already running takes Reset On as a
+  no-op and never PXE-boots, so provisioning sends ForceOff first; for a node
+  that is off, ForceOff is a no-op. The same sequence then installs a new node
+  and reinstalls a running one.
+- **The guest runs in its own transient unit.** execbmc runs as
+  `execbmc-guest`; a guest started from it with setsid would stay in its
+  cgroup and die when execbmc stops. `bmc/guest-power.py` starts netboot-guest
+  with `systemd-run` instead, stops it with SIGINT (netboot-guest's Ctrl-C,
+  which removes the tap), and reports power from the unit's state.
+- **The boot device picks the bridge.** A PXE boot is an install on prov0;
+  any other boot is the installed node coming up on svc0. That keeps the
+  network move inside the BMC's boot device semantics, with no lab-only
+  request in the provisioning sequence.
 - **fleet-dhcpd nodes run a co-located Consul client.** fleet-dhcpd talks to
   Consul at `localhost:8500`, matching the standard Consul agent-per-node model,
   so the DHCP config and lease state live in the KV the servers hold. The config
@@ -118,3 +147,7 @@ install is the driver's job, not the installer's.
   The move to `svc0` demonstrates the network change, not a configured service
   identity.
 - Building iPXE ROMs is out of scope; the VM uses the ipxe-qemu option ROM.
+- The Redfish client does not verify execbmc's certificate (`--insecure`):
+  execbmc generates a new one on every start, and managing a certificate is
+  unrelated to the workflow under test. The Redfish password is the lab's
+  fixed `netboot`, in `bmc/guest.json` and `bmc/redfish-password`.

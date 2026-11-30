@@ -1,0 +1,12 @@
+{
+  "name": "guest",
+  "username": "admin",
+  "password": "netboot",
+  "redfish": { "listen": "10.0.10.1:8443" },
+  "bootdev_path": "/run/execbmc/guest.bootdev",
+  "commands": {
+    "power_status": "bmc/guest-power.py status --mac 52:54:00:12:34:56",
+    "power_on": "bmc/guest-power.py on --mac 52:54:00:12:34:56 --disk guest.qcow2 --bootdev /run/execbmc/guest.bootdev --pxe-bridge prov0 --disk-bridge svc0",
+    "power_off": "bmc/guest-power.py off --mac 52:54:00:12:34:56"
+  }
+}

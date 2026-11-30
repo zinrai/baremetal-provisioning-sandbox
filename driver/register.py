@@ -41,7 +41,11 @@ def build_parser():
         "--server", default="http://10.0.10.31:8080", help="metal-install base URL"
     )
     parser.add_argument("--machine", default="qemu_vm")
-    parser.add_argument("--os", default="debian13")
+    # Required, not a default OS: which OS a node gets is the caller's
+    # decision, and a default would install it silently when one is omitted.
+    parser.add_argument(
+        "--os", required=True, help="metal-install OS name, e.g. debian13"
+    )
     parser.add_argument(
         "--pubkey",
         default="~/.ssh/id_ed25519.pub",

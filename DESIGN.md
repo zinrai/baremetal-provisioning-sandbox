@@ -2,8 +2,8 @@
 
 A bare-metal provisioning system reproduced on LXC containers, so the whole
 DHCP to unattended-install path can be exercised on one host. It stands up the
-three tools that make up the system and drives a QEMU virtual machine through a
-real install as the stand-in for a physical server.
+three tools that make up the system and drives two QEMU virtual machines
+through real installs as the stand-ins for physical servers.
 
 - [metal-install](https://github.com/zinrai/metal-install): renders and serves
   per-node install artifacts (boot.ipxe, preseed, post scripts).
@@ -15,7 +15,7 @@ real install as the stand-in for a physical server.
 
 Two more stand in for what drives a physical server through that system:
 
-- [execbmc](https://github.com/zinrai/execbmc): the VM's BMC. It serves
+- [execbmc](https://github.com/zinrai/execbmc): each VM's BMC. It serves
   Redfish and turns power and boot device requests into commands.
 - [dagu](https://github.com/dagucloud/dagu): the workflow engine that
   sequences an install through metal-install and the BMC.
@@ -55,16 +55,16 @@ Nine LXC containers on `prov0`, declared with static IPs in
 DHCP range on `prov0` is 10.0.10.100-.200, offered to the QEMU VM. The host
 holds 10.0.10.1 and does outbound NAT.
 
-The QEMU VM is not a container. It is driven by
+The two QEMU VMs are not containers. Each is driven by
 [netboot-guest](https://github.com/zinrai/netboot-guest), which attaches it to
 `prov0` (for the install) or `svc0` (afterward) through a tap. netboot-guest is
 generic and knows nothing about metal-install; registering the node with the
 install server is a separate step (`driver/register.py`).
 
-The VM's BMC, execbmc, runs on the host, since powering the VM means creating
-a tap and running qemu as root. It listens on the host's prov0 address,
-10.0.10.1:8443, where the dagu container reaches it as a provisioning system
-reaches a BMC on its management network.
+Each VM's BMC, an execbmc, runs on the host, since powering a VM means
+creating a tap and running qemu as root. Both listen on the host's prov0
+address, one port each (10.0.10.1:8443 and :8444), where the dagu container
+reaches them as a provisioning system reaches BMCs on its management network.
 
 ## Flow
 
@@ -125,11 +125,19 @@ install is the driver's job, not the installer's.
 - **Wait for On before waiting for Off.** Right after Reset On a BMC can still
   report Off, and a workflow waiting for Off alone would take that for a
   finished install. The DAG waits for On first, as it would with a real BMC.
-- **The guest runs in its own transient unit.** execbmc runs as
-  `execbmc-guest`; a guest started from it with setsid would stay in its
+- **Each guest runs in its own transient unit.** An execbmc runs as
+  `execbmc-guest-0`; a guest started from it with setsid would stay in its
   cgroup and die when execbmc stops. `bmc/guest-power.py` starts netboot-guest
   with `systemd-run` instead, stops it with SIGINT (netboot-guest's Ctrl-C,
   which removes the tap), and reports power from the unit's state.
+- **A run takes the node, its OS and its BMC.** The DAG has no default for
+  any of them: which OS goes on which server is the caller's decision, as it
+  is a provisioning backend's. One run provisions one node, and runs for
+  different nodes run side by side.
+- **Memory is the machine's.** Each guest's memory is fixed in its BMC config,
+  not chosen per run: a workflow cannot resize a physical server either.
+  Ubuntu's installer holds its ISO in RAM, so only the larger guest takes
+  `ubuntu2404`.
 - **The boot device picks the bridge.** A PXE boot is an install on prov0;
   any other boot is the installed node coming up on svc0. That keeps the
   network move inside the BMC's boot device semantics, with no lab-only
@@ -146,16 +154,16 @@ install is the driver's job, not the installer's.
   in the config, which is the tool's verification contract; the lab does not
   fetch checksums at runtime. If Debian rotates the current netboot image,
   refresh the two sha256 values from the netboot `SHA256SUMS`.
-- **Debian only.** The lab wires one machine and one OS (`qemu_vm`, `debian13`)
-  to keep the install path short and the artifact fetch light. metal-install and
-  metal-bootstrap both carry AlmaLinux and Ubuntu examples upstream to add.
+- **Three OSes, one machine.** metal-install's data pairs `qemu_vm` with
+  `debian13`, `almalinux100` and `ubuntu2404`; each installer ends in power
+  off, which is how the DAG learns the install finished, whatever the OS.
 - **qemu_vm has no NICs or bonds.** A VM has no fixed PCI-to-NIC mapping, so the
   machine profile leaves them empty: the udev and network post scripts render to
   no-ops, and the installer uses DHCP on the provisioning bridge.
 
 ## Scope
 
-- Not an HA or production deployment. Single host, one VM, small container set.
+- Not an HA or production deployment. Single host, two VMs, small container set.
 - Post-install network config for the service segment is out of scope: qemu_vm
   renders no bonds, so the installed system carries no static service address.
   The move to `svc0` demonstrates the network change, not a configured service
@@ -164,8 +172,13 @@ install is the driver's job, not the installer's.
 - The Redfish client does not verify execbmc's certificate (`--insecure`):
   execbmc generates a new one on every start, and managing a certificate is
   unrelated to the workflow under test. The Redfish password is the lab's
-  fixed `netboot`, in `bmc/guest.json` and `bmc/redfish-password`.
+  fixed `netboot`, in `bmc/guest-*.json` and `bmc/redfish-password`.
 - dagu runs without authentication, as metal-install does; its UI is
   reachable only from the lab bridge.
-- One guest, one BMC. The DAG takes the guest's MAC as a parameter, but the
-  BMC address is fixed in it.
+- An install that stops on an error, such as an installer rejecting its
+  config, waits at a prompt and never powers off. The DAG learns of it only
+  when `wait_install_finished` reaches its limit, one hour.
+- No lock per node: two runs for the same node at once race on its power. The
+  caller starts one run per node at a time.
+- One Redfish password for every BMC, read from one file. Per-BMC credentials
+  are the caller's to add with a real inventory.

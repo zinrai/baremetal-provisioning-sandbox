@@ -1,7 +1,7 @@
-# Provision the guest through its BMC: install it on prov0, then boot it
-# from disk on svc0.
+# Provision one node through its BMC: install it on prov0, then boot it from
+# disk on svc0. One run per node; runs for different nodes run side by side:
 #
-#   dagu start provision -- MAC=52:54:00:12:34:56
+#   dagu start provision -- MAC=52:54:00:12:34:56 OS=debian13 BMC_URL=https://10.0.10.1:8443
 #
 # Each step is one driver/ script run once. The scripts own the protocols
 # and classify the outcome into an exit code; this file owns only the order,
@@ -14,14 +14,20 @@
 
 type: chain
 
+# All required, no defaults: which OS goes on which node is the caller's
+# decision, as it is a provisioning backend's.
 params:
   - name: MAC
+    required: true
+  - name: OS
+    required: true
+  - name: BMC_URL
     required: true
 
 env:
   - DRIVER: /opt/driver
   - METAL_INSTALL: http://10.0.10.31:8080
-  - BMC: --server https://10.0.10.1:8443 --username admin --password-file /etc/driver/redfish-password --insecure
+  - BMC_AUTH: --username admin --password-file /etc/driver/redfish-password --insecure
 
 defaults:
   retry_policy:
@@ -32,18 +38,18 @@ defaults:
 
 steps:
   - id: register
-    run: ${DRIVER}/register.py --mac ${MAC} --server ${METAL_INSTALL}
+    run: ${DRIVER}/register.py --mac ${MAC} --os ${OS} --server ${METAL_INSTALL}
 
   - id: boot_pxe
-    run: ${DRIVER}/redfish.py boot ${BMC} --target Pxe --enabled Once
+    run: ${DRIVER}/redfish.py boot --server ${BMC_URL} ${BMC_AUTH} --target Pxe --enabled Once
 
   # Off before On: a node that is already running would take Reset On as a
   # no-op and never PXE-boot. For a node that is off, ForceOff is a no-op.
   - id: power_off_before_install
-    run: ${DRIVER}/redfish.py reset ${BMC} --type ForceOff
+    run: ${DRIVER}/redfish.py reset --server ${BMC_URL} ${BMC_AUTH} --type ForceOff
 
   - id: wait_power_off
-    run: ${DRIVER}/redfish.py power ${BMC} --expect Off
+    run: ${DRIVER}/redfish.py power --server ${BMC_URL} ${BMC_AUTH} --expect Off
     repeat_policy:
       repeat: while
       exit_code: [1]
@@ -51,12 +57,12 @@ steps:
       limit: 30
 
   - id: power_on_install
-    run: ${DRIVER}/redfish.py reset ${BMC} --type On
+    run: ${DRIVER}/redfish.py reset --server ${BMC_URL} ${BMC_AUTH} --type On
 
   # On before Off: right after Reset On, PowerState can still read Off, and
   # waiting for Off alone would take that for a finished install.
   - id: wait_install_started
-    run: ${DRIVER}/redfish.py power ${BMC} --expect On
+    run: ${DRIVER}/redfish.py power --server ${BMC_URL} ${BMC_AUTH} --expect On
     repeat_policy:
       repeat: while
       exit_code: [1]
@@ -66,7 +72,7 @@ steps:
   # A finished install powers the guest off. The limit is the install
   # timeout: 120 checks 30 seconds apart.
   - id: wait_install_finished
-    run: ${DRIVER}/redfish.py power ${BMC} --expect Off
+    run: ${DRIVER}/redfish.py power --server ${BMC_URL} ${BMC_AUTH} --expect Off
     repeat_policy:
       repeat: while
       exit_code: [1]
@@ -78,13 +84,13 @@ steps:
     run: ${DRIVER}/deregister.py --mac ${MAC} --server ${METAL_INSTALL}
 
   - id: boot_disk
-    run: ${DRIVER}/redfish.py boot ${BMC} --target Hdd --enabled Continuous
+    run: ${DRIVER}/redfish.py boot --server ${BMC_URL} ${BMC_AUTH} --target Hdd --enabled Continuous
 
   - id: power_on_service
-    run: ${DRIVER}/redfish.py reset ${BMC} --type On
+    run: ${DRIVER}/redfish.py reset --server ${BMC_URL} ${BMC_AUTH} --type On
 
   - id: wait_service_up
-    run: ${DRIVER}/redfish.py power ${BMC} --expect On
+    run: ${DRIVER}/redfish.py power --server ${BMC_URL} ${BMC_AUTH} --expect On
     repeat_policy:
       repeat: while
       exit_code: [1]
@@ -96,5 +102,5 @@ steps:
 # `&&`: deregister even when the power off fails.
 handler_on:
   failure: &cleanup
-    run: ${DRIVER}/redfish.py reset ${BMC} --type ForceOff; ${DRIVER}/deregister.py --mac ${MAC} --server ${METAL_INSTALL}
+    run: ${DRIVER}/redfish.py reset --server ${BMC_URL} ${BMC_AUTH} --type ForceOff; ${DRIVER}/deregister.py --mac ${MAC} --server ${METAL_INSTALL}
   abort: *cleanup

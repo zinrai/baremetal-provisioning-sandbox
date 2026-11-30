@@ -1,14 +1,15 @@
 # baremetal-provisioning-sandbox
 
 A bare-metal provisioning system (metal-install, metal-bootstrap, fleet-dhcpd)
-reproduced on LXC containers, driving a QEMU virtual machine through a real
-unattended install. The VM has a Redfish BMC (execbmc), and a workflow engine
-(dagu) sequences the install through it. See [DESIGN.md](DESIGN.md) for the
+reproduced on LXC containers, driving two QEMU virtual machines through real
+unattended installs of Debian, AlmaLinux, or Ubuntu. Each VM has its own
+Redfish BMC (execbmc), and a workflow engine (dagu) sequences each install
+through it. See [DESIGN.md](DESIGN.md) for the
 install sequence and the node/network detail.
 
 ```mermaid
 flowchart TB
-  guest["QEMU baremetal VM<br/>(device under test)"]
+  guest["QEMU baremetal VMs x2<br/>(devices under test)"]
 
   subgraph host["one LXC host"]
     direction TB
@@ -19,7 +20,7 @@ flowchart TB
       art["artifact<br/>nginx + metal-bootstrap"]
       dagu["dagu<br/>provision workflow"]
     end
-    bmc["execbmc on the host<br/>Redfish BMC of the VM"]
+    bmc["execbmc x2 on the host<br/>one Redfish BMC per VM"]
     svc0["svc0 (10.0.20.0/24, isolated)<br/>service network, no DHCP"]
   end
 
@@ -49,8 +50,8 @@ Tools on PATH:
 - [netboot-guest](https://github.com/zinrai/netboot-guest), the QEMU guest under
   test. Registration with metal-install is separate (`driver/register.py` and
   `deregister.py`, in this repo, stdlib only).
-- [execbmc](https://github.com/zinrai/execbmc) v0.4.0 or later, the guest's
-  BMC. It serves Redfish and runs `bmc/guest-power.py` (in this repo) to power
+- [execbmc](https://github.com/zinrai/execbmc) v0.4.0 or later, the guests'
+  BMCs. It serves Redfish and runs `bmc/guest-power.py` (in this repo) to power
   the guest.
 
 metal-install, metal-bootstrap, fleet-dhcpd, and dagu are installed into the
@@ -130,42 +131,66 @@ present and verifies sha256), so this is safe to re-run.
 sudo lxc-attach -n artifact -- metal-bootstrap -config /etc/metal-bootstrap/config.yaml
 ```
 
-## Start the guest's BMC
+## Start the guests' BMCs
 
-execbmc is the guest's BMC: it serves Redfish on `10.0.10.1:8443`, the host's
-prov0 address, and runs `bmc/guest-power.py` for power operations. Run it from
-the repository root, which the paths in [`bmc/guest.json`](bmc/guest.json) are
-relative to, as a transient unit so it keeps running like a BMC does:
+Two guests stand in for two servers, each with its own BMC on the host's prov0
+address, as BMCs on a management network each have their own address:
+
+- `guest-0`: MAC `52:54:00:12:34:56`, 4096 MB, BMC `https://10.0.10.1:8443`
+- `guest-1`: MAC `52:54:00:12:34:57`, 10240 MB, BMC `https://10.0.10.1:8444`
+
+Memory is the machine's: Ubuntu's installer loads its ISO into RAM, so only
+`guest-1` has enough to install `ubuntu2404`. Run each execbmc from the
+repository root, which the paths in [`bmc/`](bmc/) are relative to, as a
+transient unit so it keeps running like a BMC does:
 
 ```
-sudo systemd-run --unit execbmc-guest --working-directory "$PWD" \
-  --property RuntimeDirectory=execbmc execbmc -config bmc/guest.json
+for g in guest-0 guest-1; do
+  sudo systemd-run --unit execbmc-$g --working-directory "$PWD" \
+    --property RuntimeDirectory=execbmc-$g execbmc -config bmc/$g.json
+done
 ```
 
-Power on starts netboot-guest in its own unit, `netboot-guest-525400123456`,
-as the boot device selects: a PXE boot installs on prov0 (`netboot-guest.py
-install`), any other boot brings the installed disk up on svc0
-(`netboot-guest.py up`). The disk is `./guest.qcow2`. The guest's serial
-console is that unit's journal:
+Power on starts netboot-guest in its own unit, named after the MAC
+(`netboot-guest-525400123456` for `guest-0`), as the boot device selects: a
+PXE boot installs on prov0 (`netboot-guest.py install`), any other boot brings
+the installed disk up on svc0 (`netboot-guest.py up`). The disks are
+`./guest-0.qcow2` and `./guest-1.qcow2`. A guest's serial console is its
+unit's journal:
 
 ```
 sudo journalctl -fu netboot-guest-525400123456
 ```
 
-## Provision the guest
+## Provision the guests
 
-The `provision` DAG ([`dags/provision.yaml`](dags/provision.yaml)) registers
-the node with metal-install, powers it off and PXE-boots it through Redfish,
-waits for the install to power it off, deregisters it, and boots it from disk
-on svc0:
+The `provision` DAG ([`dags/provision.yaml`](dags/provision.yaml)) provisions
+one node per run: it registers the node with metal-install for the OS given,
+powers it off and PXE-boots it through its BMC, waits for the install to power
+it off, deregisters it, and boots it from disk on svc0. `OS` is one of
+metal-install's OS names (`debian13`, `almalinux100`, `ubuntu2404`). Runs for
+different nodes run side by side:
 
 ```
-sudo lxc-attach -n dagu -- dagu start provision -- MAC=52:54:00:12:34:56
+sudo lxc-attach -n dagu -- dagu start provision -- \
+  MAC=52:54:00:12:34:56 OS=almalinux100 BMC_URL=https://10.0.10.1:8443 &
+sudo lxc-attach -n dagu -- dagu start provision -- \
+  MAC=52:54:00:12:34:57 OS=debian13 BMC_URL=https://10.0.10.1:8444 &
+wait
+```
+
+The same DAG reinstalls a running node: this replaces Debian on `guest-1`
+with Ubuntu.
+
+```
+sudo lxc-attach -n dagu -- dagu start provision -- \
+  MAC=52:54:00:12:34:57 OS=ubuntu2404 BMC_URL=https://10.0.10.1:8444
 ```
 
 Runs and their step logs are in the web UI at `http://10.0.10.51:8080`. A
-run that fails, or that you stop (`sudo lxc-attach -n dagu -- dagu stop
-provision`), powers the guest off and deregisters it.
+run that fails, or that you stop, powers its node off and deregisters it.
+`dagu stop provision` stops every run of the DAG; `--run-id`, from the UI or
+the run's output, stops one.
 
 Each step is one `driver/` script run once; dagu only orders, waits and
 retries. A step's `run:` line is also the command to run it by hand: on the
@@ -198,14 +223,16 @@ python3 driver/redfish.py power --server https://10.0.10.1:8443 --username admin
 
 During the install, watch the serial console (`journalctl -fu
 netboot-guest-525400123456`): DHCP from fleet-dhcpd, the iPXE chain, then the
-Debian installer, ending in power off. metal-install keeps listing the node
+installer, ending in power off. metal-install keeps listing the node
 until it is deregistered (`GET /nodes`).
 
 ## Tear down
 
 ```
-sudo systemctl stop netboot-guest-525400123456 execbmc-guest
-sudo netboot-guest.py delete --mac 52:54:00:12:34:56 --disk ./guest.qcow2
+sudo systemctl stop netboot-guest-525400123456 netboot-guest-525400123457 \
+  execbmc-guest-0 execbmc-guest-1
+sudo netboot-guest.py delete --mac 52:54:00:12:34:56 --disk ./guest-0.qcow2
+sudo netboot-guest.py delete --mac 52:54:00:12:34:57 --disk ./guest-1.qcow2
 sudo declxc destroy -f containers.yaml
 sudo netshed delete  -config network.yaml
 ```

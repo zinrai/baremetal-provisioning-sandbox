@@ -55,6 +55,8 @@ def guest_command(args, target):
         os.path.abspath(args.disk),
         "--bridge",
         bridge,
+        "--memory",
+        str(args.memory),
     ]
 
 
@@ -121,6 +123,9 @@ def build_parser():
         "on", parents=[ident], help="boot the guest as the bootdev file selects"
     )
     on.add_argument("--disk", required=True, metavar="PATH", help="qcow2 disk path")
+    # Required, not netboot-guest's default: memory is the machine's, and an
+    # installer that loads its image into RAM (Ubuntu's ISO) needs more.
+    on.add_argument("--memory", type=int, required=True, metavar="MB")
     on.add_argument(
         "--bootdev", required=True, metavar="PATH", help="execbmc bootdev_path"
     )

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 import argparse
-import json
 import os
 import sys
-import urllib.request
+
+from httpcall import CallError, call
 
 
 def node_id_from_mac(mac):
@@ -27,15 +27,6 @@ def read_pubkey(path):
         if stripped != "":
             keys.append(stripped)
     return keys
-
-
-def post_json(url, payload):
-    data = json.dumps(payload).encode("utf-8")
-    request = urllib.request.Request(
-        url, data=data, headers={"Content-Type": "application/json"}, method="POST"
-    )
-    with urllib.request.urlopen(request) as response:
-        return response.read().decode("utf-8")
 
 
 def build_parser():
@@ -88,7 +79,11 @@ def main():
     }
     url = args.server + "/nodes"
     print("==> POST %s (node_id=%s)" % (url, node_id))
-    print(post_json(url, spec))
+    try:
+        print(call("POST", url, payload=spec))
+    except CallError as err:
+        print("error: %s" % err, file=sys.stderr)
+        return err.exit_code
     return 0
 
 

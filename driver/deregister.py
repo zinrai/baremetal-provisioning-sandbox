@@ -1,20 +1,14 @@
 #!/usr/bin/env python3
 import argparse
 import sys
-import urllib.error
-import urllib.request
+
+from httpcall import CallError, call
 
 
 def node_id_from_mac(mac):
     # metal-install's node_id convention is the MAC in lowercase hyphen form
     # (${mac:hexhyp}), which is also what netboot-guest boots with.
     return mac.replace(":", "-")
-
-
-def http_delete(url):
-    request = urllib.request.Request(url, method="DELETE")
-    with urllib.request.urlopen(request) as response:
-        return response.read().decode("utf-8")
 
 
 def build_parser():
@@ -36,11 +30,13 @@ def main():
     node_id = node_id_from_mac(args.mac)
     url = args.server + "/nodes/" + node_id
     print("==> DELETE %s" % url)
+    # No error is ignored: metal-install answers 204 for a node that is
+    # already gone, so any error is a real failure.
     try:
-        http_delete(url)
-    except urllib.error.HTTPError as err:
-        # A node that is already gone is not an error.
-        print("(ignored: %s)" % err)
+        call("DELETE", url)
+    except CallError as err:
+        print("error: %s" % err, file=sys.stderr)
+        return err.exit_code
     return 0
 
 

@@ -19,8 +19,10 @@ sudo test -d "$ROOTFS/etc/dagu/dags" || {
 	exit 1
 }
 
+# go-w, not the checkout's modes: a umask 002 checkout would make the DAG
+# directory 0775, and the dagu playbook would report it changed on every run.
 sudo mkdir -p "$ROOTFS/opt/driver" "$ROOTFS/etc/driver"
-sudo rsync -a --chown=0:0 --delete --exclude __pycache__ "$SRC/driver/" "$ROOTFS/opt/driver/"
-sudo rsync -a --chown=0:0 --delete "$SRC/dags/" "$ROOTFS/etc/dagu/dags/"
+sudo rsync -a --chown=0:0 --chmod=go-w --delete --exclude __pycache__ "$SRC/driver/" "$ROOTFS/opt/driver/"
+sudo rsync -a --chown=0:0 --chmod=go-w --delete "$SRC/dags/" "$ROOTFS/etc/dagu/dags/"
 sudo install -m 0600 "$SRC/bmc/redfish-password" "$ROOTFS/etc/driver/redfish-password"
 echo "deployed dags/ and driver/ to dagu"

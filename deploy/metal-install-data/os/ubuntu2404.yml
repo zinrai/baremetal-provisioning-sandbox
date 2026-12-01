@@ -5,7 +5,7 @@ version: "24.04"
 
 # casper kernel and initrd are extracted from the live-server ISO and served
 # from the install server. repo is the full path to the ISO itself: the boot
-# template passes it as url= so casper fetches the live filesystem (the
+# template passes it as iso-url= so casper fetches the live filesystem (the
 # squashfs) from it. Keeping the ISO filename here (not in the template) means
 # a point-release bump is a one-line data change.
 boot_image:

@@ -2,9 +2,12 @@
 # Boot script for Ubuntu autoinstall (Subiquity).
 # Rendered per-node by the render command.
 #
-# url= points casper at the live-server ISO (OS.BootImage.Repo is the full
+# iso-url= points casper at the live-server ISO (OS.BootImage.Repo is the full
 # path to it): casper fetches the ISO and mounts the squashfs from it, so the
 # guest needs enough RAM to hold the ISO plus the installer working set.
+# iso-url=, not url=: casper reads both the same way, but cloud-init also
+# reads url= as its deprecated alias of cloud-config-url and downloads the
+# whole ISO into memory, twice, to check whether it is a cloud-config.
 # ds=nocloud-net;s=<dir>/ points cloud-init at the directory holding both
 # user-data and meta-data (trailing slash required).
 
@@ -13,7 +16,7 @@ dhcp
 kernel {{ .Env.InstallServer.HTTPBase }}/{{ .OS.BootImage.Kernel }} \
   autoinstall \
   ds=nocloud-net;s={{ .Env.InstallServer.HTTPBase }}/configs/{{ .Spec.NodeID }}/ \
-  url={{ .Env.InstallServer.HTTPBase }}/{{ .OS.BootImage.Repo }} \
+  iso-url={{ .Env.InstallServer.HTTPBase }}/{{ .OS.BootImage.Repo }} \
   ip=dhcp \
   {{ range .Machine.KernelParams }}{{ . }} {{ end }} \
   ---

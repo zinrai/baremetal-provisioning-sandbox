@@ -4,7 +4,8 @@
 #   /images/...  -> static files placed by metal-bootstrap (kernel, initrd)
 #   /configs/... -> reverse proxied to metal-install (per-node artifacts)
 #   /nodes       -> reverse proxied to metal-install (completion DELETE)
-#   /bootstrap.ipxe -> static, chained to by fleet-dhcpd's boot_url
+#   /ipxe/...    -> static: ipxe.efi, which fleet-dhcpd's boot_url names, and
+#                   the autoexec.ipxe that iPXE fetches next to it
 
 server {
     listen 80 default_server;

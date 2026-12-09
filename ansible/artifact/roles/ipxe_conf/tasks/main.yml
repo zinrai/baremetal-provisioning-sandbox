@@ -1,0 +1,10 @@
+---
+- name: Ensure autoexec.ipxe is served
+  ansible.builtin.template:
+    src: "var/www/html/ipxe/autoexec.ipxe.j2"
+    dest: "{{ ipxe_conf.dir }}/autoexec.ipxe"
+    owner: root
+    group: root
+    mode: "0644"
+  tags:
+    - ipxe_conf

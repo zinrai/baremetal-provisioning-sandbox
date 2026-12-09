@@ -39,13 +39,3 @@
     - reload nginx
   tags:
     - nginx_conf
-
-- name: Ensure bootstrap.ipxe is served
-  ansible.builtin.template:
-    src: "bootstrap.ipxe.j2"
-    dest: "{{ nginx_conf.docroot }}/bootstrap.ipxe"
-    owner: root
-    group: root
-    mode: "0644"
-  tags:
-    - nginx_conf

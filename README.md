@@ -41,7 +41,7 @@ flowchart TB
 On the LXC host:
 
 ```
-sudo apt install lxc lxc-templates debootstrap nftables qemu-system-x86 qemu-utils ipxe-qemu
+sudo apt install lxc lxc-templates debootstrap nftables qemu-system-x86 qemu-utils ovmf
 ```
 
 Tools on PATH:
@@ -225,7 +225,7 @@ python3 driver/redfish.py power --server https://10.0.10.1:8443 --username admin
 ```
 
 During the install, watch the serial console (`journalctl -fu
-netboot-guest-525400123456`): DHCP from fleet-dhcpd, the iPXE chain, then the
+netboot-guest-525400123456`): the firmware's HTTP Boot, the iPXE chain, then the
 installer, ending in power off. metal-install keeps listing the node
 until it is deregistered (`GET /nodes`).
 

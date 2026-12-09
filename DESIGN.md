@@ -10,8 +10,8 @@ through real installs as the stand-ins for physical servers.
 - [metal-bootstrap](https://github.com/zinrai/metal-bootstrap): fetches the
   kernel and initrd the installer needs.
 - [fleet-dhcpd](https://github.com/zinrai/fleet-dhcpd): HA DHCP that answers the
-  node and points it at the iPXE boot chain, with lease and config state in
-  Consul KV.
+  node and tells its firmware where to fetch iPXE over UEFI HTTP Boot, with
+  lease and config state in Consul KV.
 
 Two more stand in for what drives a physical server through that system:
 
@@ -31,7 +31,7 @@ Two bridges, created from [`network.yaml`](network.yaml) with netshed:
 
 | Bridge | Subnet | NAT | Role |
 |--------|--------|-----|------|
-| `prov0` | 10.0.10.0/24 | yes | provisioning: fleet-dhcpd serves DHCP, the VM PXE-boots here |
+| `prov0` | 10.0.10.0/24 | yes | provisioning: fleet-dhcpd serves DHCP, the VM network-boots here |
 | `svc0`  | 10.0.20.0/24 | no  | service: the installed VM is moved here |
 
 The two-bridge split is the point of the lab. A node installs on the
@@ -91,8 +91,9 @@ sequenceDiagram
   B->>G: guest-power.py on: netboot-guest install on prov0
   G->>F: DHCP discover
   F->>C: read DHCP config
-  F->>G: DHCP offer + boot_url
-  G->>A: GET bootstrap.ipxe
+  F->>G: DHCP offer + boot_url (ipxe.efi)
+  G->>A: UEFI HTTP Boot: GET ipxe.efi
+  G->>A: iPXE: GET autoexec.ipxe
   G->>A: chain to the per-node boot.ipxe (/configs)
   A->>M: reverse-proxy /configs
   M->>A: rendered boot.ipxe
@@ -179,7 +180,12 @@ install is the driver's job, not the installer's.
   renders no bonds, so the installed system carries no static service address.
   The move to `svc0` demonstrates the network change, not a configured service
   identity.
-- Building iPXE ROMs is out of scope; the VM uses the ipxe-qemu option ROM.
+- Building iPXE is out of scope; the artifact node serves the `ipxe.efi` of
+  an iPXE release. Secure Boot is off in the VM's firmware, so that unsigned
+  binary runs.
+- The workflow asks the BMC for a `Pxe` boot, and the VM's firmware, with its
+  PXE off, answers it with UEFI HTTP Boot. execbmc has no `UefiHttp` boot
+  target; a server's BMC may need that one to select HTTP Boot.
 - The Redfish client does not verify execbmc's certificate (`--insecure`):
   execbmc generates a new one on every start, and managing a certificate is
   unrelated to the workflow under test. The Redfish password is the lab's

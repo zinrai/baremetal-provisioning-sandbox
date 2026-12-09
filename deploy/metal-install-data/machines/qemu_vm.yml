@@ -5,10 +5,8 @@
 # kickstart network --bootproto=dhcp, subiquity's default). The disk is virtio
 # (/dev/vda).
 #
-# The VM boots SeaBIOS (legacy BIOS), so the layout is an msdos label with no
-# EFI System Partition, and grub-installer/bootdev pins GRUB to /dev/vda. A GPT
-# + ESP layout would leave grub-installer with no BIOS boot target and stop at
-# an interactive device prompt.
+# The VM boots UEFI (OVMF), so the layout is a GPT label with an EFI System
+# Partition, where the installer puts the boot loader the firmware starts.
 
 bmc_type: none
 
@@ -30,10 +28,18 @@ partition:
   preseed: |
     d-i partman-auto/disk string /dev/vda
     d-i partman-auto/method string regular
+    # Not asked: a disk that still carries a system installed in BIOS mode
+    # is replaced like any other, and the question would stop the install.
+    d-i partman-efi/non_efi_system boolean true
+    d-i partman-partitioning/choose_label select gpt
+    d-i partman-partitioning/default_label string gpt
     d-i partman-auto/expert_recipe string                         \
-      boot-root ::                                                \
+      efi-boot-root ::                                            \
+        512 512 512 free                                          \
+          $iflabel{ gpt } $reusemethod{ }                         \
+          method{ efi } format{ } .                               \
         1024 1024 1024 ext4                                       \
-          $primary{ } $bootable{ }                                \
+          $primary{ }                                             \
           method{ format } format{ }                             \
           use_filesystem{ } filesystem{ ext4 }                    \
           mountpoint{ /boot } .                                   \
@@ -48,10 +54,9 @@ partition:
     d-i partman/choose_partition select finish
     d-i partman/confirm boolean true
     d-i partman/confirm_nooverwrite boolean true
-    d-i grub-installer/bootdev string /dev/vda
   kickstart: |
     clearpart --all --initlabel --drives=vda
-    part biosboot --fstype=biosboot --size=1 --ondisk=vda
+    part /boot/efi --fstype=efi --size=600 --ondisk=vda
     part /boot --fstype=xfs --size=1024 --ondisk=vda
     part swap --size=2048 --ondisk=vda
     part / --fstype=xfs --grow --ondisk=vda

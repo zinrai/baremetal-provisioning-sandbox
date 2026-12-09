@@ -1,0 +1,5 @@
+---
+ipxe_conf:
+  # The directory ipxe.efi is served from: iPXE fetches autoexec.ipxe from
+  # where it was loaded itself.
+  dir: "/var/www/html/ipxe"

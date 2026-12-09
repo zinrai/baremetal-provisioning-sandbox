@@ -4,4 +4,5 @@
   roles:
     - apt_update
     - nginx_conf
+    - ipxe_conf
     - metal-bootstrap_conf

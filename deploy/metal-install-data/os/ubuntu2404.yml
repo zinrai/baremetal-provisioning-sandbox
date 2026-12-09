@@ -6,12 +6,13 @@ version: "24.04"
 # casper kernel and initrd are extracted from the live-server ISO and served
 # from the install server. repo is the full path to the ISO itself: the boot
 # template passes it as iso-url= so casper fetches the live filesystem (the
-# squashfs) from it. Keeping the ISO filename here (not in the template) means
-# a point-release bump is a one-line data change.
+# squashfs) from it. All three sit in the point release's directory: the
+# kernel has to be the one from the ISO whose squashfs it mounts, and a
+# point-release bump changes the three paths together.
 boot_image:
-  kernel: images/ubuntu/24.04/casper/vmlinuz
-  initrd: images/ubuntu/24.04/casper/initrd
-  repo: images/ubuntu/24.04/ubuntu-24.04.3-live-server-amd64.iso
+  kernel: images/ubuntu/24.04.3/casper/vmlinuz
+  initrd: images/ubuntu/24.04.3/casper/initrd
+  repo: images/ubuntu/24.04.3/ubuntu-24.04.3-live-server-amd64.iso
 
 boot_template: templates/ubuntu/boot.ipxe.tmpl
 

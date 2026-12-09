@@ -8,20 +8,23 @@ targets:
         dest: /var/www/html/images/almalinux/10.0/images/pxeboot/initrd.img
         sha256: 27bd2b2003c2970ea94eb44318d9e24d2858725340e8fff7536960c21c35a3a8
 
-  - name: ubuntu-24.04
+  # A directory per point release, 24.04.3, not one for 24.04:
+  # metal-bootstrap takes an extracted file that exists for done, so the
+  # kernel and initrd of one ISO must not sit where another ISO's would.
+  - name: ubuntu-24.04.3
     files:
       - url: https://releases.ubuntu.com/24.04/ubuntu-24.04.3-live-server-amd64.iso
-        dest: /var/www/html/images/ubuntu/24.04/ubuntu-24.04.3-live-server-amd64.iso
+        dest: /var/www/html/images/ubuntu/24.04.3/ubuntu-24.04.3-live-server-amd64.iso
         sha256: c3514bf0056180d09376462a7a1b4f213c1d6e8ea67fae5c25099c6fd3d8274b
     # The casper kernel/initrd live only inside the ISO. metal-bootstrap reads
     # them out directly (no loop mount), so this runs in the artifact LXC.
     iso:
-      - from: /var/www/html/images/ubuntu/24.04/ubuntu-24.04.3-live-server-amd64.iso
+      - from: /var/www/html/images/ubuntu/24.04.3/ubuntu-24.04.3-live-server-amd64.iso
         src: casper/vmlinuz
-        dest: /var/www/html/images/ubuntu/24.04/casper/vmlinuz
-      - from: /var/www/html/images/ubuntu/24.04/ubuntu-24.04.3-live-server-amd64.iso
+        dest: /var/www/html/images/ubuntu/24.04.3/casper/vmlinuz
+      - from: /var/www/html/images/ubuntu/24.04.3/ubuntu-24.04.3-live-server-amd64.iso
         src: casper/initrd
-        dest: /var/www/html/images/ubuntu/24.04/casper/initrd
+        dest: /var/www/html/images/ubuntu/24.04.3/casper/initrd
 
   - name: debian-13
     files:

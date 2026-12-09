@@ -58,10 +58,6 @@ def build_parser():
         default="$6$netbootlab$bpdA/In3AlNgtpUAgu/7P8uqu70FmVyrBZ14DFZE86DwESNujhYQc1vUw8kEuXCcL0OFBQm82pn39Oux1PztB.",
         help="root password crypt hash (default: SHA512-crypt of 'netboot')",
     )
-    parser.add_argument("--ipv4-addr", default="10.0.20.50", dest="ipv4_addr")
-    parser.add_argument("--prefix-length", type=int, default=24, dest="prefix_length")
-    parser.add_argument("--gateway", default="10.0.20.1")
-    parser.add_argument("--dns", default="1.1.1.1")
     return parser
 
 
@@ -72,10 +68,6 @@ def main():
         "machine": args.machine,
         "os": args.os,
         "node_id": node_id,
-        "ipv4_addr": args.ipv4_addr,
-        "prefix_length": args.prefix_length,
-        "gateway": args.gateway,
-        "dns": args.dns,
         "root_password_hash": args.password_hash,
         "ssh_keys": read_pubkey(args.pubkey),
     }

@@ -1,10 +1,10 @@
 ---
 ipxe:
   version: "2.0.0"
-  # The release's boot archive: ipxe.efi is not published as an asset of
-  # its own.
+  # The release's boot archive: snponly.efi is not published as an asset
+  # of its own.
   url: "https://github.com/ipxe/ipxe/releases/download/v2.0.0/ipxeboot.tar.gz"
   checksum: "sha256:01a526d4cc791fc30362259c609d6c506cc64a7bdff51b9a5eb788354e17eee1"
   archive: "/usr/local/src/ipxeboot-2.0.0.tar.gz"
-  # Served by nginx: a node's firmware fetches ipxe.efi from here.
+  # Served by nginx: a node's firmware fetches snponly.efi from here.
   dir: "/var/www/html/ipxe"

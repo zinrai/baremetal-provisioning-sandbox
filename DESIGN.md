@@ -91,8 +91,8 @@ sequenceDiagram
   B->>G: guest-power.py on: netboot-guest install on prov0
   G->>F: DHCP discover
   F->>C: read DHCP config
-  F->>G: DHCP offer + boot_url (ipxe.efi)
-  G->>A: UEFI HTTP Boot: GET ipxe.efi
+  F->>G: DHCP offer + boot_url (snponly.efi)
+  G->>A: UEFI HTTP Boot: GET snponly.efi
   G->>A: iPXE: GET autoexec.ipxe
   G->>A: chain to the per-node boot.ipxe (/configs)
   A->>M: reverse-proxy /configs
@@ -180,8 +180,8 @@ install is the driver's job, not the installer's.
   renders no bonds, so the installed system carries no static service address.
   The move to `svc0` demonstrates the network change, not a configured service
   identity.
-- Building iPXE is out of scope; the artifact node serves the `ipxe.efi` of
-  an iPXE release. Secure Boot is off in the VM's firmware, so that unsigned
+- Building iPXE is out of scope; the artifact node serves the `snponly.efi`
+  of an iPXE release. Secure Boot is off in the VM's firmware, so that unsigned
   binary runs.
 - The workflow asks the BMC for a `Pxe` boot, and the VM's firmware, with its
   PXE off, answers it with UEFI HTTP Boot. execbmc has no `UefiHttp` boot

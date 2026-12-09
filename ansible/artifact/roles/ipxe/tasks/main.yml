@@ -20,15 +20,19 @@
   tags:
     - ipxe
 
+# snponly.efi, not ipxe.efi: it drives the NIC it was started from through
+# the firmware's own driver. ipxe.efi brings its own driver for every NIC,
+# and one that misbehaves on a server's NIC stops the boot. The lab's virtio
+# NIC shows no difference between the two.
 # The x86_64 UEFI build alone, not the whole archive: it is the one binary a
 # node's firmware fetches, and the rest would be served next to it.
-- name: Ensure ipxe.efi is installed
+- name: Ensure snponly.efi is installed
   ansible.builtin.unarchive:
     src: "{{ ipxe.archive }}"
     dest: "{{ ipxe.dir }}"
     remote_src: true
     include:
-      - "ipxeboot/x86_64/ipxe.efi"
+      - "ipxeboot/x86_64/snponly.efi"
     extra_opts:
       - "--strip-components=2"
     owner: root

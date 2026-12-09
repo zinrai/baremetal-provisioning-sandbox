@@ -19,4 +19,4 @@ fleet_dhcpd_conf:
   lease_time: "1h"
   # What a node's firmware fetches and starts over UEFI HTTP Boot: iPXE,
   # served by the artifact node's nginx.
-  boot_url: "http://10.0.10.41/ipxe/ipxe.efi"
+  boot_url: "http://10.0.10.41/ipxe/snponly.efi"

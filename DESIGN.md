@@ -112,6 +112,11 @@ install is the driver's job, not the installer's.
 
 ## Design decisions
 
+- **A run takes the node's MAC, not a node_id.** The node_id is the
+  workflow's own: `driver/nodeid.py` derives it from the MAC, in the form
+  `autoexec.ipxe` asks metal-install for (`${mac:hexhyp}`). Whoever starts a
+  run writes the MAC as their inventory has it, and nothing but the workflow
+  registers a node with metal-install.
 - **dagu sequences, the scripts act.** Each DAG step runs one `driver/` script
   once. The scripts own the protocols (metal-install's API, Redfish, TLS,
   auth) and classify the outcome into an exit code: 0 done, 1 a check whose

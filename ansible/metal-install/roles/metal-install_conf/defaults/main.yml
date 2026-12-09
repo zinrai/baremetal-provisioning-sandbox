@@ -9,5 +9,5 @@ metal_install_conf:
   state_dir: "/var/lib/metal-install"
   listen: ":8080"
   # Single HTTP front (artifact node nginx): serves /images and reverse
-  # proxies /configs and /nodes back to this server.
+  # proxies /configs back to this server.
   http_base: "http://10.0.10.41"

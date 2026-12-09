@@ -29,7 +29,7 @@ flowchart TB
   guest -->|"DNS"| dns
   fd <-->|"leases / config"| cs
   guest -->|"HTTP: iPXE + boot images + configs"| art
-  art -->|"reverse-proxy /configs, /nodes"| mi
+  art -->|"reverse-proxy /configs"| mi
   dagu -->|"register / deregister"| mi
   dagu -->|"Redfish: boot device, power"| bmc
   bmc -->|"starts and stops"| guest

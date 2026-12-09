@@ -83,7 +83,7 @@ sequenceDiagram
   participant A as artifact (nginx)
   participant M as metal-install
 
-  Note over A,M: artifact (nginx) is the HTTP front and reverse-proxies /configs and /nodes to metal-install
+  Note over A,M: artifact (nginx) is the HTTP front and reverse-proxies /configs to metal-install
   W->>M: register.py POST /nodes
   M->>M: render per-node artifacts
   W->>B: Redfish PATCH Boot Pxe Once
@@ -149,7 +149,7 @@ install is the driver's job, not the installer's.
   so the DHCP config and lease state live in the KV the servers hold. The config
   is written to KV once (`run_once`) and every instance reads it on start.
 - **Single HTTP front on the artifact node.** nginx serves `/images` from disk
-  and reverse proxies `/configs` and `/nodes` to metal-install, so one base URL
+  and reverse proxies `/configs` to metal-install, so one base URL
   (`http://10.0.10.41`) resolves both the boot images and the per-node
   artifacts. That is the single `http_base` the templates expect.
 - **metal-bootstrap keeps explicit pinned sha256.** The checksums are declared

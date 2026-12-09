@@ -3,12 +3,7 @@ import argparse
 import sys
 
 from httpcall import CallError, call
-
-
-def node_id_from_mac(mac):
-    # metal-install's node_id convention is the MAC in lowercase hyphen form
-    # (${mac:hexhyp}), which is also what netboot-guest boots with.
-    return mac.replace(":", "-")
+from nodeid import mac_address, node_id_from_mac
 
 
 def build_parser():
@@ -17,7 +12,10 @@ def build_parser():
         description="Deregister the guest from metal-install (DELETE /nodes/<id>).",
     )
     parser.add_argument(
-        "--mac", required=True, help="guest MAC (node_id is the MAC with '-' for ':')"
+        "--mac",
+        required=True,
+        type=mac_address,
+        help="guest MAC (node_id is the MAC in lowercase with '-' for ':')",
     )
     parser.add_argument(
         "--server", default="http://10.0.10.31:8080", help="metal-install base URL"

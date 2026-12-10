@@ -241,8 +241,7 @@ until it is deregistered (`GET /nodes`).
 ## Tear down
 
 ```
-sudo systemctl stop netboot-guest-525400123456 netboot-guest-525400123457 \
-  execbmc-guest-0 execbmc-guest-1
+sudo systemctl stop 'netboot-guest-*' 'execbmc-guest-*'
 sudo netboot-guest.py delete --mac 52:54:00:12:34:56 --disk ./guest-0.qcow2
 sudo netboot-guest.py delete --mac 52:54:00:12:34:57 --disk ./guest-1.qcow2
 sudo declxc destroy -f containers.yaml

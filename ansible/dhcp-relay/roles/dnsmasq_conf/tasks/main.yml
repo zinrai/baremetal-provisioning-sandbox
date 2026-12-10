@@ -1,0 +1,13 @@
+---
+# A drop-in, not over dnsmasq.conf: the package's file stays as shipped.
+- name: Ensure dnsmasq relays DHCP to fleet-dhcpd
+  ansible.builtin.template:
+    src: "etc/dnsmasq.d/relay.conf.j2"
+    dest: "/etc/dnsmasq.d/relay.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - restart dnsmasq
+  tags:
+    - dnsmasq_conf

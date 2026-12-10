@@ -2,17 +2,21 @@
 # fleet_dhcpd_conf, not the role's name: Jinja reads a hyphen as a minus.
 fleet_dhcpd_conf:
   kv_prefix: "fleet-dhcpd/clusters/provisioning"
-  # Interface *inside* the container. declxc renders lxc.net.0, which the
-  # container sees as eth0.
-  interface: "eth0"
   # DHCP config stored in Consul KV, read on startup and watched for changes.
-  subnet: "10.0.10.0/24"
-  range_start: "10.0.10.100"
-  range_end: "10.0.10.200"
-  router: "10.0.10.1"
+  # prov0 is the instances' own network; prov1 reaches them through the
+  # relay.
+  subnets:
+    - subnet: "10.0.10.0/24"
+      range_start: "10.0.10.100"
+      range_end: "10.0.10.200"
+      router: "10.0.10.1"
+    - subnet: "10.0.11.0/24"
+      range_start: "10.0.11.100"
+      range_end: "10.0.11.200"
+      router: "10.0.11.1"
   # The lab's own resolvers (unbound-0, unbound-1), not public ones: a
   # provisioning network resolves through its own, and a node's lookups then
-  # cross no NAT.
+  # stay inside the lab.
   dns:
     - "10.0.10.61"
     - "10.0.10.62"

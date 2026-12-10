@@ -1,0 +1,8 @@
+# A DHCP relay and nothing else: no DNS, no leases of its own.
+port=0
+
+# Requests arriving on the address in the clients' network are forwarded to
+# every fleet-dhcpd instance.
+{% for server in dnsmasq_conf.servers %}
+dhcp-relay={{ dnsmasq_conf.local_address }},{{ server }}
+{% endfor %}

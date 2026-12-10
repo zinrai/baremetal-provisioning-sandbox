@@ -1,0 +1,5 @@
+[dhcp_relay]
+dhcp-relay ansible_host=10.0.11.2
+
+[dhcp_relay:vars]
+ansible_user=root

@@ -1,0 +1,9 @@
+---
+# Restart, not reload: dnsmasq reads its options at start only, and a relay
+# holds no state a restart would lose.
+- name: restart dnsmasq
+  ansible.builtin.service:
+    name: dnsmasq
+    state: restarted
+  tags:
+    - dnsmasq

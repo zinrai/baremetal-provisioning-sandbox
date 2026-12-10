@@ -27,22 +27,27 @@ are taken from hashicorp-nomad-sandbox.
 
 ## Networks
 
-Two bridges, created from [`network.yaml`](network.yaml) with netshed:
+Three bridges, created from [`network.yaml`](network.yaml) with netshed:
 
 | Bridge | Subnet | NAT | Role |
 |--------|--------|-----|------|
-| `prov0` | 10.0.10.0/24 | yes | provisioning: fleet-dhcpd serves DHCP, the VM network-boots here |
+| `prov0` | 10.0.10.0/24 | yes | provisioning: fleet-dhcpd serves DHCP, `guest-0` network-boots here |
+| `prov1` | 10.0.11.0/24 | yes | provisioning with no DHCP server: a relay forwards to fleet-dhcpd, `guest-1` network-boots here |
 | `svc0`  | 10.0.20.0/24 | no  | service: the installed VM is moved here |
 
-The two-bridge split is the point of the lab. A node installs on the
-provisioning network and is then moved to an isolated service network, the same
-separation a datacenter draws between a provisioning segment and a production
-segment.
+The split between provisioning and service is the point of the lab. A node
+installs on a provisioning network and is then moved to an isolated service
+network, the same separation a datacenter draws between a provisioning segment
+and a production segment.
+
+The second provisioning network is there for the one fleet-dhcpd cluster to
+serve two: the host routes between `prov0` and `prov1`, so a node on `prov1`
+reaches the artifact node, metal-install and the resolvers on `prov0`.
 
 ## Nodes
 
-Eleven LXC containers on `prov0`, declared with static IPs in
-[`containers.yaml`](containers.yaml):
+Twelve LXC containers, eleven on `prov0` and one on `prov1`, declared with
+static IPs in [`containers.yaml`](containers.yaml):
 
 | Container | IP | Runs |
 |-----------|-----|------|
@@ -52,13 +57,15 @@ Eleven LXC containers on `prov0`, declared with static IPs in
 | artifact           | 10.0.10.41 | nginx + metal-bootstrap |
 | dagu               | 10.0.10.51 | dagu (web UI on :8080) + driver scripts |
 | unbound-0..1       | 10.0.10.61-.62 | Unbound, the DNS resolvers DHCP hands out |
+| dhcp-relay         | 10.0.11.2 | dnsmasq as a DHCP relay to fleet-dhcpd |
 
-DHCP range on `prov0` is 10.0.10.100-.200, offered to the QEMU VM. The host
-holds 10.0.10.1 and does outbound NAT.
+The DHCP ranges are 10.0.10.100-.200 on `prov0` and 10.0.11.100-.200 on
+`prov1`. The host holds 10.0.10.1 and 10.0.11.1, routes between the two and
+does outbound NAT.
 
 The two QEMU VMs are not containers. Each is driven by
 [netboot-guest](https://github.com/zinrai/netboot-guest), which attaches it to
-`prov0` (for the install) or `svc0` (afterward) through a tap. netboot-guest is
+its provisioning network (for the install) or `svc0` (afterward) through a tap. netboot-guest is
 generic and knows nothing about metal-install; registering the node with the
 install server is a separate step (`driver/register.py`).
 
@@ -145,14 +152,20 @@ install is the driver's job, not the installer's.
   not chosen per run: a workflow cannot resize a physical server either.
   Ubuntu's installer holds its ISO in RAM, so only the larger guest takes
   `ubuntu2404`.
-- **The boot device picks the bridge.** A PXE boot is an install on prov0;
-  any other boot is the installed node coming up on svc0. That keeps the
+- **The boot device picks the bridge.** A PXE boot is an install on the
+  guest's provisioning network; any other boot is the installed node coming
+  up on svc0. That keeps the
   network move inside the BMC's boot device semantics, with no lab-only
   request in the provisioning sequence.
 - **fleet-dhcpd nodes run a co-located Consul client.** fleet-dhcpd talks to
   Consul at `localhost:8500`, matching the standard Consul agent-per-node model,
   so the DHCP config and lease state live in the KV the servers hold. The config
   is written to KV once (`run_once`) and every instance reads it on start.
+- **One fleet-dhcpd cluster for both provisioning networks.** fleet-dhcpd
+  leases on a list of subnets and answers a request from the one it came
+  from: `prov0`'s arrive on the instances' own interface, `prov1`'s through
+  the relay, whose address in `prov1` names the subnet. A network that needs
+  provisioning gets a relay and an entry in that list, not a cluster.
 - **Single HTTP front on the artifact node.** nginx serves `/images` from disk
   and reverse proxies `/configs` to metal-install, so one base URL
   (`http://10.0.10.41`) resolves both the boot images and the per-node
@@ -188,6 +201,9 @@ install is the driver's job, not the installer's.
 - Building iPXE is out of scope; the artifact node serves the `snponly.efi`
   of an iPXE release. Secure Boot is off in the VM's firmware, so that unsigned
   binary runs.
+- The DHCP relay is dnsmasq in a container. In a datacenter it is a router or
+  an L3 switch, and what those write into a relayed request (which address
+  as the relay's, option 82) differs per device; none of that is reproduced.
 - The workflow asks the BMC for a `Pxe` boot, and the VM's firmware, with its
   PXE off, answers it with UEFI HTTP Boot. execbmc has no `UefiHttp` boot
   target; a server's BMC may need that one to select HTTP Boot.

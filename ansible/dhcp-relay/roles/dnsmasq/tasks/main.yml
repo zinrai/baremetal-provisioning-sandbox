@@ -1,0 +1,7 @@
+---
+- name: Ensure dnsmasq is installed
+  ansible.builtin.apt:
+    name: dnsmasq
+    state: present
+  tags:
+    - dnsmasq

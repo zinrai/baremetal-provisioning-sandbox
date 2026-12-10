@@ -21,11 +21,16 @@ flowchart TB
       dagu["dagu<br/>provision workflow"]
       dns["unbound x2<br/>DNS resolvers"]
     end
+    subgraph prov1["prov1 (10.0.11.0/24, NAT) - provisioning, no DHCP server"]
+      relay["dhcp-relay<br/>dnsmasq"]
+    end
     bmc["execbmc x2 on the host<br/>one Redfish BMC per VM"]
     svc0["svc0 (10.0.20.0/24, isolated)<br/>service network, no DHCP"]
   end
 
   guest -->|"DHCP + boot_url"| fd
+  guest -->|"DHCP on prov1"| relay
+  relay -->|"relays to"| fd
   guest -->|"DNS"| dns
   fd <-->|"leases / config"| cs
   guest -->|"HTTP: iPXE + boot images + configs"| art
@@ -63,8 +68,8 @@ host.
 ## Stand up the substrate
 
 ```
-sudo netshed create -config network.yaml            # prov0 + svc0 bridges
-sudo declxc create  -f containers.yaml              # 11 stopped containers
+sudo netshed create -config network.yaml            # prov0, prov1 and svc0 bridges
+sudo declxc create  -f containers.yaml              # 12 stopped containers
 
 # seed each rootfs: your SSH key for root, sshd + python3 for Ansible, and reset
 # networking to loopback only so the guest does not run a DHCP client on eth0
@@ -88,6 +93,7 @@ Each playbook is self-contained (its own `ansible.cfg`, `inventory`, and
 cd ansible/unbound       && ansible-playbook unbound.yml       && cd -
 cd ansible/consul-server && ansible-playbook consul-server.yml && cd -
 cd ansible/fleet-dhcpd   && ansible-playbook fleet-dhcpd.yml   && cd -
+cd ansible/dhcp-relay    && ansible-playbook dhcp-relay.yml    && cd -
 cd ansible/metal-install && ansible-playbook metal-install.yml && cd -
 cd ansible/artifact      && ansible-playbook artifact.yml      && cd -
 cd ansible/dagu          && ansible-playbook dagu.yml          && cd -
@@ -139,8 +145,10 @@ sudo lxc-attach -n artifact -- metal-bootstrap -config /etc/metal-bootstrap/conf
 Two guests stand in for two servers, each with its own BMC on the host's prov0
 address, as BMCs on a management network each have their own address:
 
-- `guest-0`: MAC `52:54:00:12:34:56`, 4096 MB, BMC `https://10.0.10.1:8443`
-- `guest-1`: MAC `52:54:00:12:34:57`, 10240 MB, BMC `https://10.0.10.1:8444`
+- `guest-0`: MAC `52:54:00:12:34:56`, 4096 MB, BMC `https://10.0.10.1:8443`,
+  installs on `prov0`
+- `guest-1`: MAC `52:54:00:12:34:57`, 10240 MB, BMC `https://10.0.10.1:8444`,
+  installs on `prov1`, where its DHCP goes through the relay
 
 Memory is the machine's: Ubuntu's installer loads its ISO into RAM, so only
 `guest-1` has enough to install `ubuntu2404`. Run each execbmc from the
@@ -156,7 +164,8 @@ done
 
 Power on starts netboot-guest in its own unit, named after the MAC
 (`netboot-guest-525400123456` for `guest-0`), as the boot device selects: a
-PXE boot installs on prov0 (`netboot-guest.py install`), any other boot brings
+PXE boot installs on the guest's provisioning network (`netboot-guest.py
+install`), any other boot brings
 the installed disk up on svc0 (`netboot-guest.py up`). The disks are
 `./guest-0.qcow2` and `./guest-1.qcow2`. A guest's serial console is its
 unit's journal:

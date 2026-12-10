@@ -1,0 +1,6 @@
+---
+- hosts: dhcp_relay
+  become: true
+  roles:
+    - apt_update
+    - dnsmasq_conf

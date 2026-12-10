@@ -1,0 +1,11 @@
+---
+dnsmasq_conf:
+  # The relay's address in the clients' network. It goes into each request
+  # as the relay address, which is what tells fleet-dhcpd the subnet.
+  local_address: "10.0.11.2"
+  # Every fleet-dhcpd instance: all of them answer, and the client takes
+  # one.
+  servers:
+    - "10.0.10.21"
+    - "10.0.10.22"
+    - "10.0.10.23"

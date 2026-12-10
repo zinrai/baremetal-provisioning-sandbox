@@ -7,6 +7,9 @@
 #        baremetal VM PXE-boots on it. masquerade gives outbound NAT so the
 #        containers (apt / metal-bootstrap fetches) and the installer (Debian
 #        online mirror) can reach the internet.
+# prov1: a second provisioning network, with no DHCP server of its own: a
+#        relay forwards its requests to fleet-dhcpd on prov0. The host routes
+#        between the two, so a VM here reaches the servers on prov0.
 # svc0:  the service network. After install the baremetal VM is moved here.
 #        No DHCP, isolated (no NAT), standing in for a production segment.
 
@@ -15,6 +18,12 @@ networks:
     type: "bridge"
     subnet: "10.0.10.0/24"
     gateway: "10.0.10.1/24"
+    masquerade: true
+
+  - name: "prov1"
+    type: "bridge"
+    subnet: "10.0.11.0/24"
+    gateway: "10.0.11.1/24"
     masquerade: true
 
   - name: "svc0"

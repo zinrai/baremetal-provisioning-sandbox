@@ -11,10 +11,7 @@
     status_code: 200
   vars:
     fleet_dhcpd_kv_config:
-      subnet: "{{ fleet_dhcpd_conf.subnet }}"
-      range_start: "{{ fleet_dhcpd_conf.range_start }}"
-      range_end: "{{ fleet_dhcpd_conf.range_end }}"
-      router: "{{ fleet_dhcpd_conf.router }}"
+      subnets: "{{ fleet_dhcpd_conf.subnets }}"
       dns: "{{ fleet_dhcpd_conf.dns }}"
       lease_time: "{{ fleet_dhcpd_conf.lease_time }}"
       boot_url: "{{ fleet_dhcpd_conf.boot_url }}"

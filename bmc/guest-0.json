@@ -6,7 +6,7 @@
   "bootdev_path": "/run/execbmc-guest-0/bootdev",
   "commands": {
     "power_status": "bmc/guest-power.py status --mac 52:54:00:12:34:56",
-    "power_on": "bmc/guest-power.py on --mac 52:54:00:12:34:56 --disk guest-0.qcow2 --memory 4096 --bootdev /run/execbmc-guest-0/bootdev --pxe-bridge prov0 --disk-bridge svc0",
+    "power_on": "bmc/guest-power.py on --mac 52:54:00:12:34:56 --disk guest-0.qcow2 --memory 4096 --bootdev /run/execbmc-guest-0/bootdev --switch http://10.0.10.1:8450 --nic guest-0/0",
     "power_off": "bmc/guest-power.py off --mac 52:54:00:12:34:56"
   }
 }

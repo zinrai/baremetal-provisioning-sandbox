@@ -10,8 +10,11 @@
 # prov1: a second provisioning network, with no DHCP server of its own: a
 #        relay forwards its requests to fleet-dhcpd on prov0. The host routes
 #        between the two, so a VM here reaches the servers on prov0.
-# svc0:  the service network. After install the baremetal VM is moved here.
-#        No DHCP, isolated (no NAT), standing in for a production segment.
+# svc0:  the service network. After install the baremetal VM's ports are
+#        moved here. No DHCP, isolated (no NAT), standing in for a production
+#        segment.
+# lan0:  a second network a server is cabled to, for its other bond. No
+#        DHCP, isolated, and nothing else on it.
 
 networks:
   - name: "prov0"
@@ -30,4 +33,10 @@ networks:
     type: "bridge"
     subnet: "10.0.20.0/24"
     gateway: "10.0.20.1/24"
+    masquerade: false
+
+  - name: "lan0"
+    type: "bridge"
+    subnet: "10.0.30.0/24"
+    gateway: "10.0.30.1/24"
     masquerade: false

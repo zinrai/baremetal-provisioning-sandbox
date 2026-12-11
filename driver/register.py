@@ -34,7 +34,11 @@ def build_parser():
     parser.add_argument(
         "--server", default="http://10.0.10.31:8080", help="metal-install base URL"
     )
-    parser.add_argument("--machine", default="qemu_vm")
+    # Required, as the OS is: which machine a node is comes from the caller's
+    # inventory, and a default would render another machine's NICs and disk.
+    parser.add_argument(
+        "--machine", required=True, help="metal-install machine name, e.g. qemu_vm"
+    )
     # Required, not a default OS: which OS a node gets is the caller's
     # decision, and a default would install it silently when one is omitted.
     parser.add_argument(

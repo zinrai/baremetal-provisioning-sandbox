@@ -1,0 +1,85 @@
+# QEMU VM standing in for a physical server with six NIC ports: two on the
+# board and four on a card, a netboot-guest given six --nic.
+#
+# The installer uses DHCP on the provisioning network (d-i netcfg auto,
+# kickstart network --bootproto=dhcp, subiquity's default). The disk is virtio
+# (/dev/vda).
+#
+# The VM boots UEFI (OVMF), so the layout is a GPT label with an EFI System
+# Partition, where the installer puts the boot loader the firmware starts.
+
+bmc_type: none
+
+# The six ports, at the PCI addresses QEMU gives them: consecutive devices on
+# the q35 root bus, after the VGA adapter and the disk. udev.sh names them.
+nics:
+  - { pci: "0000:00:03.0", name: net0 }
+  - { pci: "0000:00:04.0", name: net1 }
+  - { pci: "0000:00:05.0", name: net2 }
+  - { pci: "0000:00:06.0", name: net3 }
+  - { pci: "0000:00:07.0", name: net4 }
+  - { pci: "0000:00:08.0", name: net5 }
+
+# network.sh puts the node's address on the bond whose role is wan; the other
+# comes up with none.
+bonds:
+  - name: bond0
+    members: [net0, net1]
+    role: wan
+  - name: bond1
+    members: [net2, net3]
+    role: lan
+
+# Ports that are there and not used.
+unused_nics: [net4, net5]
+
+# Serial console so the install can be watched with `qemu ... -nographic`.
+# ttyS0 is listed last so it is the primary console (/dev/console): anaconda and
+# Subiquity render their UI on the primary console, and -nographic only shows
+# the serial one. tty0 (VGA) is invisible under -nographic.
+kernel_params:
+  - console=tty0
+  - console=ttyS0,115200
+
+extra_packages: []
+
+partition:
+  preseed: |
+    d-i partman-auto/disk string /dev/vda
+    d-i partman-auto/method string regular
+    # Not asked: a disk that still carries a system installed in BIOS mode
+    # is replaced like any other, and the question would stop the install.
+    d-i partman-efi/non_efi_system boolean true
+    d-i partman-partitioning/choose_label select gpt
+    d-i partman-partitioning/default_label string gpt
+    d-i partman-auto/expert_recipe string                         \
+      efi-boot-root ::                                            \
+        512 512 512 free                                          \
+          $iflabel{ gpt } $reusemethod{ }                         \
+          method{ efi } format{ } .                               \
+        1024 1024 1024 ext4                                       \
+          $primary{ }                                             \
+          method{ format } format{ }                             \
+          use_filesystem{ } filesystem{ ext4 }                    \
+          mountpoint{ /boot } .                                   \
+        1024 1024 1024 linux-swap                                 \
+          method{ swap } format{ } .                              \
+        -1   1000 -1   ext4                                       \
+          $primary{ }                                             \
+          method{ format } format{ }                             \
+          use_filesystem{ } filesystem{ ext4 }                    \
+          mountpoint{ / } .
+    d-i partman-partitioning/confirm_write_new_label boolean true
+    d-i partman/choose_partition select finish
+    d-i partman/confirm boolean true
+    d-i partman/confirm_nooverwrite boolean true
+  kickstart: |
+    clearpart --all --initlabel --drives=vda
+    part /boot/efi --fstype=efi --size=600 --ondisk=vda
+    part /boot --fstype=xfs --size=1024 --ondisk=vda
+    part swap --size=2048 --ondisk=vda
+    part / --fstype=xfs --grow --ondisk=vda
+  autoinstall: |
+    storage:
+      layout:
+        name: direct

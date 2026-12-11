@@ -1,9 +1,12 @@
-# Provision one node through its BMC: install it on prov0, then boot it from
-# disk on svc0. One run per node; runs for different nodes run side by side:
+# Provision one node through its BMC and the switch its ports are on:
+# install it with its ports on the provisioning network, then boot it from
+# disk with them on the service network. One run per node; runs for
+# different nodes run side by side:
 #
-#   dagu start provision -- MAC=52:54:00:12:34:56 OS=debian13 \
-#     BMC_URL=https://10.0.10.1:8443 IPV4_ADDR=10.0.20.10 PREFIX_LENGTH=24 \
-#     GATEWAY=10.0.20.1 DNS=10.0.10.61
+#   dagu start provision -- MAC=52:54:00:12:34:56 MACHINE=qemu_vm OS=debian13 \
+#     BMC_URL=https://10.0.10.1:8443 PORTS=guest-0/0 \
+#     PROVISIONING_NETWORK=prov0 SERVICE_NETWORK=svc0 \
+#     IPV4_ADDR=10.0.20.10 PREFIX_LENGTH=24 GATEWAY=10.0.20.1 DNS=10.0.10.61
 #
 # Each step is one driver/ script run once. The scripts own the protocols
 # and classify the outcome into an exit code; this file owns only the order,
@@ -16,15 +19,23 @@
 
 type: chain
 
-# All required, no defaults: which OS goes on which node, and at which
-# address on the service network, is the caller's decision, as it is a
-# provisioning backend's.
+# All required, no defaults: which machine a node is, which OS goes on it,
+# and at which address on the service network, is the caller's to say, as it
+# is a provisioning backend's.
 params:
   - name: MAC
+    required: true
+  - name: MACHINE
     required: true
   - name: OS
     required: true
   - name: BMC_URL
+    required: true
+  - name: PORTS
+    required: true
+  - name: PROVISIONING_NETWORK
+    required: true
+  - name: SERVICE_NETWORK
     required: true
   - name: IPV4_ADDR
     required: true
@@ -38,6 +49,7 @@ params:
 env:
   - DRIVER: /opt/driver
   - METAL_INSTALL: http://10.0.10.31:8080
+  - SWITCH: http://10.0.10.1:8450
   - BMC_AUTH: --username admin --password-file /etc/driver/redfish-password --insecure
 
 defaults:
@@ -49,7 +61,7 @@ defaults:
 
 steps:
   - id: register
-    run: ${DRIVER}/register.py --mac ${MAC} --os ${OS} --ipv4-addr ${IPV4_ADDR} --prefix-length ${PREFIX_LENGTH} --gateway ${GATEWAY} --dns ${DNS} --pubkey /etc/driver/ssh-key.pub --server ${METAL_INSTALL}
+    run: ${DRIVER}/register.py --mac ${MAC} --machine ${MACHINE} --os ${OS} --ipv4-addr ${IPV4_ADDR} --prefix-length ${PREFIX_LENGTH} --gateway ${GATEWAY} --dns ${DNS} --pubkey /etc/driver/ssh-key.pub --server ${METAL_INSTALL}
 
   - id: boot_pxe
     run: ${DRIVER}/redfish.py boot --server ${BMC_URL} ${BMC_AUTH} --target Pxe --enabled Once
@@ -66,6 +78,11 @@ steps:
       exit_code: [1]
       interval_sec: 2
       limit: 30
+
+  # While the node is off: its ports go to the provisioning network, where
+  # its network boot finds DHCP.
+  - id: ports_to_provisioning
+    run: ${DRIVER}/switch.py set --server ${SWITCH} --ports ${PORTS} --network ${PROVISIONING_NETWORK}
 
   - id: power_on_install
     run: ${DRIVER}/redfish.py reset --server ${BMC_URL} ${BMC_AUTH} --type On
@@ -94,6 +111,11 @@ steps:
   - id: deregister
     run: ${DRIVER}/deregister.py --mac ${MAC} --server ${METAL_INSTALL}
 
+  # Off again, installed: its ports go to the service network before it
+  # boots from disk.
+  - id: ports_to_service
+    run: ${DRIVER}/switch.py set --server ${SWITCH} --ports ${PORTS} --network ${SERVICE_NETWORK}
+
   - id: boot_disk
     run: ${DRIVER}/redfish.py boot --server ${BMC_URL} ${BMC_AUTH} --target Hdd --enabled Continuous
 
@@ -110,7 +132,9 @@ steps:
 
 # On a failed or stopped run, leave no half-installed guest running and no
 # registration that would reinstall the node on its next PXE boot. `;`, not
-# `&&`: deregister even when the power off fails.
+# `&&`: deregister even when the power off fails. The ports stay where they
+# are: a node whose install failed is not put on the service network, and the
+# next run puts them where it needs them.
 handler_on:
   failure: &cleanup
     run: ${DRIVER}/redfish.py reset --server ${BMC_URL} ${BMC_AUTH} --type ForceOff; ${DRIVER}/deregister.py --mac ${MAC} --server ${METAL_INSTALL}

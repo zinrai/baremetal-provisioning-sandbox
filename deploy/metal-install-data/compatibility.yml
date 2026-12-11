@@ -1,5 +1,5 @@
 # Valid (machine, os) combinations.
-# The QEMU stand-in installs each of these.
+# The QEMU stand-ins install each of these.
 
-- machines: [qemu_vm]
+- machines: [qemu_vm, qemu_vm_6nic]
   os: [debian13, almalinux100, ubuntu2404]

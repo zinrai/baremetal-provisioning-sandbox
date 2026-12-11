@@ -27,13 +27,14 @@ are taken from hashicorp-nomad-sandbox.
 
 ## Networks
 
-Three bridges, created from [`network.yaml`](network.yaml) with netshed:
+Four bridges, created from [`network.yaml`](network.yaml) with netshed:
 
 | Bridge | Subnet | NAT | Role |
 |--------|--------|-----|------|
 | `prov0` | 10.0.10.0/24 | yes | provisioning: fleet-dhcpd serves DHCP, `guest-0` network-boots here |
 | `prov1` | 10.0.11.0/24 | yes | provisioning with no DHCP server: a relay forwards to fleet-dhcpd, `guest-1` network-boots here |
-| `svc0`  | 10.0.20.0/24 | no  | service: the installed VM is moved here |
+| `svc0`  | 10.0.20.0/24 | no  | service: the installed VM's ports are moved here |
+| `lan0`  | 10.0.30.0/24 | no  | a second network `guest-1` is cabled to, for its other bond; nothing else is on it |
 
 The split between provisioning and service is the point of the lab. A node
 installs on a provisioning network and is then moved to an isolated service
@@ -64,15 +65,19 @@ The DHCP ranges are 10.0.10.100-.200 on `prov0` and 10.0.11.100-.200 on
 does outbound NAT.
 
 The two QEMU VMs are not containers. Each is driven by
-[netboot-guest](https://github.com/zinrai/netboot-guest), which attaches it to
-its provisioning network (for the install) or `svc0` (afterward) through a tap. netboot-guest is
-generic and knows nothing about metal-install; registering the node with the
-install server is a separate step (`driver/register.py`).
+[netboot-guest](https://github.com/zinrai/netboot-guest), which plugs each of
+its NIC ports into a bridge through a tap, or leaves it without a cable.
+netboot-guest is generic and knows nothing about metal-install or the
+switch; registering the node with the install server is a separate step
+(`driver/register.py`), and so is moving its ports (`driver/switch.py`).
 
 Each VM's BMC, an execbmc, runs on the host, since powering a VM means
-creating a tap and running qemu as root. Both listen on the host's prov0
+creating taps and running qemu as root. Both listen on the host's prov0
 address, one port each (10.0.10.1:8443 and :8444), where the dagu container
 reaches them as a provisioning system reaches BMCs on its management network.
+The switch the VMs' ports are on, a
+[tapswitch](https://github.com/zinrai/tapswitch), runs there too, at
+10.0.10.1:8450, since moving a port means moving a tap.
 
 ## Flow
 
@@ -84,6 +89,7 @@ network like this:
 sequenceDiagram
   participant W as dagu
   participant B as execbmc
+  participant S as tapswitch
   participant G as QEMU VM (netboot-guest)
   participant F as fleet-dhcpd
   participant C as consul KV
@@ -94,8 +100,11 @@ sequenceDiagram
   W->>M: register.py POST /nodes
   M->>M: render per-node artifacts
   W->>B: Redfish PATCH Boot Pxe Once
-  W->>B: Redfish Reset ForceOff, then On
-  B->>G: guest-power.py on: netboot-guest install on prov0
+  W->>B: Redfish Reset ForceOff
+  W->>S: switch.py PUT ports to the provisioning network
+  W->>B: Redfish Reset On
+  B->>S: guest-power.py on: GET each port's network
+  B->>G: netboot-guest install, ports where the switch has them
   G->>F: DHCP discover
   F->>C: read DHCP config
   F->>G: DHCP offer + boot_url (snponly.efi)
@@ -109,9 +118,11 @@ sequenceDiagram
   G->>G: unattended install, post scripts, power off
   W->>B: Redfish GET PowerState until Off
   W->>M: deregister.py DELETE /nodes
+  W->>S: switch.py PUT ports to the service network
   W->>B: Redfish PATCH Boot Hdd Continuous
   W->>B: Redfish Reset On
-  B->>G: guest-power.py on: netboot-guest up on svc0
+  B->>S: guest-power.py on: GET each port's network
+  B->>G: netboot-guest up, ports where the switch has them
 ```
 
 metal-install does not track completion: deregistering the node after the
@@ -152,11 +163,18 @@ install is the driver's job, not the installer's.
   not chosen per run: a workflow cannot resize a physical server either.
   Ubuntu's installer holds its ISO in RAM, so only the larger guest takes
   `ubuntu2404`.
-- **The boot device picks the bridge.** A PXE boot is an install on the
-  guest's provisioning network; any other boot is the installed node coming
-  up on svc0. That keeps the
-  network move inside the BMC's boot device semantics, with no lab-only
-  request in the provisioning sequence.
+- **A switch moves the node, not its boot device.** Which network a port is
+  on is the switch's state, as a port's VLAN is: it outlasts the node's
+  power, and the workflow changes it with a request of its own, apart from
+  the BMC. tapswitch holds it per port, a port being a guest's tap and a
+  network a bridge, and moves the tap when asked. Cabling does not change:
+  `bmc/guest-*.json` says which switch port each NIC port is on, or that it
+  has no cable, and a guest is powered on with each port where the switch
+  has it. The DAG moves a node's ports while it is off, to the provisioning
+  network before the install and to the service network after it.
+- **A failed run leaves the ports where they are.** A node whose install
+  did not finish is not put on the service network; the next run puts its
+  ports where it needs them.
 - **fleet-dhcpd nodes run a co-located Consul client.** fleet-dhcpd talks to
   Consul at `localhost:8500`, matching the standard Consul agent-per-node model,
   so the DHCP config and lease state live in the KV the servers hold. The config
@@ -194,9 +212,15 @@ install is the driver's job, not the installer's.
   is `wan` (`network.sh`, one per OS family, each in what that OS configures
   its network with). The installer itself uses DHCP on the provisioning
   bridge.
-- **qemu_vm bonds its one NIC.** A server bonds two; the VM has one, and a
-  bond of one runs the same post scripts. The bond is active-backup: LACP
+- **Two machines, by their ports.** `guest-0` is `qemu_vm`, one port in one
+  bond. `guest-1` is `qemu_vm_6nic`, a server's shape: two bonds of two
+  ports, the address on one, and two ports unused. A run says which machine
+  its node is, as an inventory would. The bonds are active-backup: LACP
   needs each port's speed and duplex, which a virtio NIC does not report.
+- **`guest-1` is cabled as a server is.** The two ports of its first bond
+  move between `prov1` and `svc0`; the two of its second stay on `lan0`,
+  where nothing answers DHCP; the last two have no cable and no link. An
+  installer there meets all three kinds of port.
 - **The resolvers answer svc0 too.** An installed node is given one of the
   two Unbound containers, so they allow queries from the service network.
   svc0 has no NAT: the node resolves names and reaches the lab, not the
@@ -205,9 +229,9 @@ install is the driver's job, not the installer's.
 ## Scope
 
 - Not an HA or production deployment. Single host, two VMs, small container set.
-- One NIC, one bond, one address. A second bond without an address, unused
-  NICs, VLANs and LACP are what a server's machine definition adds; the VM
-  shows none of them.
+- No VLANs and no LACP. The PCI addresses are QEMU's, consecutive slots on
+  one bus; a server's, and its ports' names, are for its own machine
+  definition to state.
 - Building iPXE is out of scope; the artifact node serves the `snponly.efi`
   of an iPXE release. Secure Boot is off in the VM's firmware, so that unsigned
   binary runs.
@@ -222,7 +246,10 @@ install is the driver's job, not the installer's.
   unrelated to the workflow under test. The Redfish password is the lab's
   fixed `netboot`, in `bmc/guest-*.json` and `bmc/redfish-password`.
 - dagu runs without authentication, as metal-install does; its UI is
-  reachable only from the lab bridge.
+  reachable only from the lab bridge. So does tapswitch.
+- tapswitch's API is its own. Switches share no API as BMCs share
+  Redfish, so `driver/switch.py` is the one script a real switch replaces,
+  with whatever that switch speaks.
 - An install that stops on an error, such as an installer rejecting its
   config, waits at a prompt and never powers off. The DAG learns of it only
   when `wait_install_finished` reaches its limit, one hour.

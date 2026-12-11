@@ -5,6 +5,10 @@ import os
 import subprocess
 import sys
 import tempfile
+import urllib.request
+
+# A port with no cable, as netboot-guest's --nic names it.
+UNPLUGGED = "none"
 
 # The boot device targets execbmc writes to its bootdev file.
 TARGET_NONE = "none"
@@ -36,14 +40,32 @@ def clear_bootdev(path):
     os.replace(tmp, path)
 
 
+def network_of(switch, port):
+    # Asked at every power on, not kept here: which network a port is on is
+    # the switch's to say, and it does not change with the guest's power.
+    with urllib.request.urlopen("%s/ports/%s" % (switch, port), timeout=10) as reply:
+        return json.load(reply)["network"]
+
+
+def nic_flags(args):
+    # One --nic per port, in the guest's port order: the bridge its switch
+    # port is on now, or no cable.
+    flags = []
+    for port in args.nic:
+        if port == UNPLUGGED:
+            flags += ["--nic", UNPLUGGED]
+            continue
+        flags += ["--nic", network_of(args.switch, port)]
+    return flags
+
+
 def guest_command(args, target):
-    # The bridge follows the boot target, not a flag per run: a PXE boot is
-    # an install on the provisioning network, any other boot brings the
-    # installed node up on the service network.
+    # The boot target picks only what the guest boots from. Where its ports
+    # are is the switch's state.
     if target == TARGET_PXE:
-        subcommand, bridge = "install", args.pxe_bridge
+        subcommand = "install"
     elif target in (TARGET_DISK, TARGET_NONE):
-        subcommand, bridge = "up", args.disk_bridge
+        subcommand = "up"
     else:
         return None
     return [
@@ -53,17 +75,15 @@ def guest_command(args, target):
         args.mac,
         "--disk",
         os.path.abspath(args.disk),
-        "--bridge",
-        bridge,
         "--memory",
         str(args.memory),
-    ]
+    ] + nic_flags(args)
 
 
 def start_unit(unit, command):
     # A transient unit, not setsid: under execbmc's own unit a detached
     # process would stay in its cgroup and die when execbmc stops.
-    # KillSignal=SIGINT is netboot-guest's Ctrl-C, which removes the tap.
+    # KillSignal=SIGINT is netboot-guest's Ctrl-C, which removes the taps.
     return subprocess.run(
         [
             "systemd-run",
@@ -126,14 +146,17 @@ def build_parser():
     # Required, not netboot-guest's default: memory is the machine's, and an
     # installer that loads its image into RAM (Ubuntu's ISO) needs more.
     on.add_argument("--memory", type=int, required=True, metavar="MB")
+    on.add_argument("--switch", required=True, help="tapswitch base URL")
+    on.add_argument(
+        "--nic",
+        required=True,
+        action="append",
+        metavar="PORT",
+        help="the switch port one NIC port is cabled to, or '%s'; one per "
+        "NIC port, in order" % UNPLUGGED,
+    )
     on.add_argument(
         "--bootdev", required=True, metavar="PATH", help="execbmc bootdev_path"
-    )
-    on.add_argument(
-        "--pxe-bridge", required=True, help="bridge for a PXE boot (install)"
-    )
-    on.add_argument(
-        "--disk-bridge", required=True, help="bridge for a disk boot (installed node)"
     )
 
     sub.add_parser("off", parents=[ident], help="stop the guest")

@@ -2,7 +2,8 @@
 # Configure the bonds of {{ .Spec.NodeID }} with netplan.
 #
 # The bond whose role is wan carries the node's address; the others come up
-# with none.
+# with none. Nothing is written for the unused ports: netplan leaves a port
+# it is not told about down.
 #
 # active-backup, not 802.3ad: LACP needs each port's speed and duplex, which
 # the VM's virtio NIC does not report, and a partner, which the bridge the

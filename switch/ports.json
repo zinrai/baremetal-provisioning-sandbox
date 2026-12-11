@@ -1,0 +1,11 @@
+{
+  "listen": "10.0.10.1:8450",
+  "state_path": "/run/tapswitch/ports.json",
+  "ports": {
+    "guest-0/0": { "tap": "ng5254001234560", "network": "prov0" },
+    "guest-1/0": { "tap": "ng5254001234570", "network": "prov1" },
+    "guest-1/1": { "tap": "ng5254001234571", "network": "prov1" },
+    "guest-1/2": { "tap": "ng5254001234572", "network": "lan0" },
+    "guest-1/3": { "tap": "ng5254001234573", "network": "lan0" }
+  }
+}

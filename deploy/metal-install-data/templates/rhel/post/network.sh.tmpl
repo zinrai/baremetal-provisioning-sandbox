@@ -47,3 +47,14 @@ MEMBER
 {{ end }}{{ end }}
 # NetworkManager ignores a profile that others can read.
 chmod 600 /etc/NetworkManager/system-connections/*.nmconnection
+{{- if .Machine.UnusedNICs }}
+
+# The unused ports are named as unmanaged. Left out, NetworkManager makes a
+# DHCP profile for every port it has none for: nothing happens on a port
+# with no cable, and on one with a link boot waits a minute for an address
+# that never comes.
+cat > /etc/NetworkManager/conf.d/unused-nics.conf <<'UNUSED'
+[keyfile]
+unmanaged-devices={{ range $i, $n := .Machine.UnusedNICs }}{{ if $i }};{{ end }}interface-name:{{ $n }}{{ end }}
+UNUSED
+{{- end }}

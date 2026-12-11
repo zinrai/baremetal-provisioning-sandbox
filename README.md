@@ -59,9 +59,8 @@ Tools on PATH:
 - [netboot-guest](https://github.com/zinrai/netboot-guest), the QEMU guest under
   test. Registration with metal-install is separate (`driver/register.py` and
   `deregister.py`, in this repo, stdlib only).
-- [execbmc](https://github.com/zinrai/execbmc) v0.4.0 or later, the guests'
-  BMCs. It serves Redfish and runs `bmc/guest-power.py` (in this repo) to power
-  the guest.
+- [execbmc](https://github.com/zinrai/execbmc), the guests' BMCs. It serves
+  Redfish and runs `bmc/guest-power.py` (in this repo) to power the guest.
 - [tapswitch](https://github.com/zinrai/tapswitch), the switch the guests'
   ports are on.
 

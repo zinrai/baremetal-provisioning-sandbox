@@ -1,5 +1,9 @@
 ---
 unbound_conf:
   # Clients allowed to query: the provisioning network, where fleet-dhcpd
-  # hands these resolvers out.
-  access_control: "10.0.10.0/24"
+  # hands these resolvers out, and the service network, where an installed
+  # node is given one of them. prov1's queries arrive from the host's prov0
+  # address, behind its NAT.
+  access_control:
+    - "10.0.10.0/24"
+    - "10.0.20.0/24"

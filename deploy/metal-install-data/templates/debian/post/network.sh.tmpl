@@ -1,0 +1,55 @@
+#!/bin/sh
+# Configure the bonds of {{ .Spec.NodeID }} with systemd-networkd.
+#
+# The bond whose role is wan carries the node's address; the others come up
+# with none.
+#
+# active-backup, not 802.3ad: LACP needs each port's speed and duplex, which
+# the VM's virtio NIC does not report, and a partner, which the bridge the
+# VM is attached to is not.
+set -eu
+{{ range .Machine.Bonds }}{{ $bond := .Name }}
+# MACAddress=none: the bond takes its first member's MAC address. Left out,
+# networkd derives one from the machine ID, which changes with every install.
+cat > /etc/systemd/network/{{ .Name }}.netdev <<'NETDEV'
+[NetDev]
+Name={{ .Name }}
+Kind=bond
+MACAddress=none
+
+[Bond]
+Mode=active-backup
+MIIMonitorSec=100ms
+NETDEV
+
+cat > /etc/systemd/network/{{ .Name }}.network <<'NETWORK'
+[Match]
+Name={{ .Name }}
+
+[Network]
+{{- if eq .Role "wan" }}
+Address={{ $.Spec.IPv4Addr }}/{{ $.Spec.PrefixLength }}
+Gateway={{ $.Spec.Gateway }}
+{{- end }}
+NETWORK
+{{ range .Members }}
+cat > /etc/systemd/network/{{ . }}.network <<'MEMBER'
+[Match]
+Name={{ . }}
+
+[Network]
+Bond={{ $bond }}
+MEMBER
+{{ end }}{{ end }}
+# Loopback only, not what the installer wrote: that file brings the install
+# NIC up with DHCP through ifupdown, on a port that is now a bond member.
+cat > /etc/network/interfaces <<'INTERFACES'
+auto lo
+iface lo inet loopback
+INTERFACES
+
+# Written here, not as DNS= in the .network file: nothing reads that without
+# systemd-resolved, which Debian does not install.
+echo 'nameserver {{ .Spec.DNS }}' > /etc/resolv.conf
+
+systemctl enable systemd-networkd

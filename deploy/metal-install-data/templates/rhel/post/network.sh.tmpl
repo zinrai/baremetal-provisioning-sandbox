@@ -1,0 +1,49 @@
+#!/bin/sh
+# Configure the bonds of {{ .Spec.NodeID }} with NetworkManager.
+#
+# The bond whose role is wan carries the node's address; the others come up
+# with none.
+#
+# active-backup, not 802.3ad: LACP needs each port's speed and duplex, which
+# the VM's virtio NIC does not report, and a partner, which the bridge the
+# VM is attached to is not.
+set -eu
+
+# The installer's profile goes: it brings the install NIC up with DHCP, on a
+# port that is now a bond member.
+rm -f /etc/NetworkManager/system-connections/*.nmconnection
+{{ range .Machine.Bonds }}{{ $bond := .Name }}
+cat > /etc/NetworkManager/system-connections/{{ .Name }}.nmconnection <<'BOND'
+[connection]
+id={{ .Name }}
+type=bond
+interface-name={{ .Name }}
+
+[bond]
+mode=active-backup
+miimon=100
+
+[ipv4]
+{{- if eq .Role "wan" }}
+method=manual
+address1={{ $.Spec.IPv4Addr }}/{{ $.Spec.PrefixLength }},{{ $.Spec.Gateway }}
+dns={{ $.Spec.DNS }};
+{{- else }}
+method=disabled
+{{- end }}
+
+[ipv6]
+method=disabled
+BOND
+{{ range .Members }}
+cat > /etc/NetworkManager/system-connections/{{ . }}.nmconnection <<'MEMBER'
+[connection]
+id={{ . }}
+type=ethernet
+interface-name={{ . }}
+controller={{ $bond }}
+port-type=bond
+MEMBER
+{{ end }}{{ end }}
+# NetworkManager ignores a profile that others can read.
+chmod 600 /etc/NetworkManager/system-connections/*.nmconnection

@@ -187,17 +187,27 @@ install is the driver's job, not the installer's.
   the client moves on at once; a resolver whose host is down does not answer,
   and every lookup waits out a five-second timeout first. DHCP cannot change
   the client's order or timeout.
-- **qemu_vm has no NICs or bonds.** A VM has no fixed PCI-to-NIC mapping, so the
-  machine profile leaves them empty: the udev and network post scripts render to
-  no-ops, and the installer uses DHCP on the provisioning bridge.
+- **The install leaves the node reachable at one address.** A run takes the
+  node's address on svc0, as a workflow would take it from an IPAM, and
+  registers it with the node. The post scripts name the NIC by its PCI
+  address (`udev.sh`), bond it, and put the address on the bond whose role
+  is `wan` (`network.sh`, one per OS family, each in what that OS configures
+  its network with). The installer itself uses DHCP on the provisioning
+  bridge.
+- **qemu_vm bonds its one NIC.** A server bonds two; the VM has one, and a
+  bond of one runs the same post scripts. The bond is active-backup: LACP
+  needs each port's speed and duplex, which a virtio NIC does not report.
+- **The resolvers answer svc0 too.** An installed node is given one of the
+  two Unbound containers, so they allow queries from the service network.
+  svc0 has no NAT: the node resolves names and reaches the lab, not the
+  internet.
 
 ## Scope
 
 - Not an HA or production deployment. Single host, two VMs, small container set.
-- Post-install network config for the service segment is out of scope: qemu_vm
-  renders no bonds, so the installed system carries no static service address.
-  The move to `svc0` demonstrates the network change, not a configured service
-  identity.
+- One NIC, one bond, one address. A second bond without an address, unused
+  NICs, VLANs and LACP are what a server's machine definition adds; the VM
+  shows none of them.
 - Building iPXE is out of scope; the artifact node serves the `snponly.efi`
   of an iPXE release. Secure Boot is off in the VM's firmware, so that unsigned
   binary runs.

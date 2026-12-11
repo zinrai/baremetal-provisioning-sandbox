@@ -34,9 +34,10 @@ autoinstall:
 
 {{ indent 2 .Machine.Partition.Autoinstall }}
 
-  # The script is fetched into a variable, then run. Not `curl | sh`: a pipe
+  # The scripts are the ones under setup.post in the OS YAML, by name and in
+  # that order. Each is fetched into a variable, then run. Not `curl | sh`: a pipe
   # ends with the status of sh, which is success on the empty input a failed
   # fetch leaves, and the install would finish without the script having run.
   # curl tries 60 more times, 5 seconds apart: enough for the server to restart.
   late-commands:
-    - curtin in-target -- sh -c 's=$(curl -fsSL --retry 60 --retry-delay 5 --retry-all-errors --connect-timeout 5 {{ .Env.InstallServer.HTTPBase }}/configs/{{ .Spec.NodeID }}/post/ssh.sh) && printf "%s\n" "$s" | sh'
+    - curtin in-target -- sh -c 'for n in udev network ssh; do s=$(curl -fsSL --retry 60 --retry-delay 5 --retry-all-errors --connect-timeout 5 {{ .Env.InstallServer.HTTPBase }}/configs/{{ .Spec.NodeID }}/post/$n.sh) && printf "%s\n" "$s" | sh || exit 1; done'

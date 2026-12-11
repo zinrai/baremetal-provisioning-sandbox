@@ -1,0 +1,12 @@
+#!/bin/sh
+# Name the NICs of {{ .Spec.NodeID }} by PCI address.
+#
+# A rule per NIC, not the names udev derives: the machine definition says
+# which port is which, and network.sh refers to the ports by these names.
+set -eu
+
+cat > /etc/udev/rules.d/70-persistent-net.rules <<'RULES'
+{{- range .Machine.NICs }}
+SUBSYSTEM=="net", ACTION=="add", KERNELS=="{{ .PCI }}", NAME="{{ .Name }}"
+{{- end }}
+RULES

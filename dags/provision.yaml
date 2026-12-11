@@ -1,7 +1,9 @@
 # Provision one node through its BMC: install it on prov0, then boot it from
 # disk on svc0. One run per node; runs for different nodes run side by side:
 #
-#   dagu start provision -- MAC=52:54:00:12:34:56 OS=debian13 BMC_URL=https://10.0.10.1:8443
+#   dagu start provision -- MAC=52:54:00:12:34:56 OS=debian13 \
+#     BMC_URL=https://10.0.10.1:8443 IPV4_ADDR=10.0.20.10 PREFIX_LENGTH=24 \
+#     GATEWAY=10.0.20.1 DNS=10.0.10.61
 #
 # Each step is one driver/ script run once. The scripts own the protocols
 # and classify the outcome into an exit code; this file owns only the order,
@@ -14,14 +16,23 @@
 
 type: chain
 
-# All required, no defaults: which OS goes on which node is the caller's
-# decision, as it is a provisioning backend's.
+# All required, no defaults: which OS goes on which node, and at which
+# address on the service network, is the caller's decision, as it is a
+# provisioning backend's.
 params:
   - name: MAC
     required: true
   - name: OS
     required: true
   - name: BMC_URL
+    required: true
+  - name: IPV4_ADDR
+    required: true
+  - name: PREFIX_LENGTH
+    required: true
+  - name: GATEWAY
+    required: true
+  - name: DNS
     required: true
 
 env:
@@ -38,7 +49,7 @@ defaults:
 
 steps:
   - id: register
-    run: ${DRIVER}/register.py --mac ${MAC} --os ${OS} --server ${METAL_INSTALL}
+    run: ${DRIVER}/register.py --mac ${MAC} --os ${OS} --ipv4-addr ${IPV4_ADDR} --prefix-length ${PREFIX_LENGTH} --gateway ${GATEWAY} --dns ${DNS} --pubkey /etc/driver/ssh-key.pub --server ${METAL_INSTALL}
 
   - id: boot_pxe
     run: ${DRIVER}/redfish.py boot --server ${BMC_URL} ${BMC_AUTH} --target Pxe --enabled Once

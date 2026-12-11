@@ -31,13 +31,16 @@ poweroff
 {{- end }}
 %end
 
-# Each script is fetched into a variable, then run. Not `curl | sh`: a pipe
+# The scripts are the ones under setup.post in the OS YAML, by name and in
+# that order. Each is fetched into a variable, then run. Not `curl | sh`: a pipe
 # ends with the status of sh, which is success on the empty input a failed
 # fetch leaves, and the install would finish without the script having run.
 # curl tries 60 more times, 5 seconds apart: enough for the server to restart.
 %post --erroronfail
 set -eu
 BASE={{ .Env.InstallServer.HTTPBase }}/configs/{{ .Spec.NodeID }}/post
-script=$(curl -fsSL --retry 60 --retry-delay 5 --retry-all-errors --connect-timeout 5 $BASE/ssh.sh)
-printf '%s\n' "$script" | sh
+for name in udev network ssh; do
+  script=$(curl -fsSL --retry 60 --retry-delay 5 --retry-all-errors --connect-timeout 5 $BASE/$name.sh)
+  printf '%s\n' "$script" | sh
+done
 %end

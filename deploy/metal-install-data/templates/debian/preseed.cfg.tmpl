@@ -57,14 +57,14 @@ d-i debian-installer/exit/poweroff boolean true
 
 # --- Late command: fetch and execute post-install scripts ----
 #
-# preseed/late_command is a single line; each `in-target` invocation
-# runs one command inside the chroot of the freshly installed system.
-# Add more `in-target` clauses for additional post steps.
+# preseed/late_command is a single line; `in-target` runs it inside the
+# chroot of the freshly installed system. The scripts are the ones under
+# setup.post in the OS YAML, by name and in that order.
 #
-# The script is fetched into a variable, then run. Not `curl | sh`: a pipe
+# Each script is fetched into a variable, then run. Not `curl | sh`: a pipe
 # ends with the status of sh, which is success on the empty input a failed
 # fetch leaves, and the install would finish without the script having run.
 # curl tries 60 more times, 5 seconds apart: enough for the server to restart.
 
 d-i preseed/late_command string \
-  in-target sh -c 's=$(curl -fsSL --retry 60 --retry-delay 5 --retry-all-errors --connect-timeout 5 {{ .Env.InstallServer.HTTPBase }}/configs/{{ .Spec.NodeID }}/post/ssh.sh) && printf "%s\n" "$s" | sh'
+  in-target sh -c 'for n in udev network ssh; do s=$(curl -fsSL --retry 60 --retry-delay 5 --retry-all-errors --connect-timeout 5 {{ .Env.InstallServer.HTTPBase }}/configs/{{ .Spec.NodeID }}/post/$n.sh) && printf "%s\n" "$s" | sh || exit 1; done'

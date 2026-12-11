@@ -1,7 +1,6 @@
 # QEMU VM standing in for a physical server.
 #
-# A VM has no fixed PCI-to-NIC mapping and no bonding, so nics/bonds are
-# empty. The installer uses DHCP on the provisioning network (d-i netcfg auto,
+# The installer uses DHCP on the provisioning network (d-i netcfg auto,
 # kickstart network --bootproto=dhcp, subiquity's default). The disk is virtio
 # (/dev/vda).
 #
@@ -10,8 +9,18 @@
 
 bmc_type: none
 
-nics: []
-bonds: []
+# The VM's one NIC, at the PCI address QEMU gives it: the third device on
+# the q35 root bus, after the VGA adapter and the disk. udev.sh names it.
+nics:
+  - { pci: "0000:00:03.0", name: net0 }
+
+# One bond of that one NIC, as a server bonds two: network.sh puts the node's
+# address on the bond whose role is wan.
+bonds:
+  - name: bond0
+    members: [net0]
+    role: wan
+
 unused_nics: []
 
 # Serial console so the install can be watched with `qemu ... -nographic`.

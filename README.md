@@ -120,11 +120,12 @@ sh deploy/deploy-metal-install-data.sh
 ## Deploy the workflow
 
 The provisioning workflow ([`dags/`](dags/)), the [`driver/`](driver/)
-scripts its steps run, and the Redfish password they read are content, not
-dagu's configuration: they are copied into the dagu container apart from
-Ansible (which owns the dagu binary, its config, and its unit). dagu rereads
-its DAGs on every run, so re-run this to ship a change, while no run is in
-flight.
+scripts its steps run, the Redfish password they read, and your SSH public
+key (`~/.ssh/id_ed25519.pub`), which they authorize for root on the nodes,
+are content, not dagu's configuration: they are copied into the dagu
+container apart from Ansible (which owns the dagu binary, its config, and
+its unit). dagu rereads its DAGs on every run, so re-run this to ship a
+change, while no run is in flight.
 
 ```
 sh deploy/deploy-dagu-workflow.sh
@@ -180,14 +181,18 @@ The `provision` DAG ([`dags/provision.yaml`](dags/provision.yaml)) provisions
 one node per run: it registers the node with metal-install for the OS given,
 powers it off and PXE-boots it through its BMC, waits for the install to power
 it off, deregisters it, and boots it from disk on svc0. `OS` is one of
-metal-install's OS names (`debian13`, `almalinux100`, `ubuntu2404`). Runs for
-different nodes run side by side:
+metal-install's OS names (`debian13`, `almalinux100`, `ubuntu2404`).
+`IPV4_ADDR`, `PREFIX_LENGTH`, `GATEWAY` and `DNS` are the node's address on
+svc0, as an IPAM would hand it to the workflow: the install writes it into
+the node. Runs for different nodes run side by side:
 
 ```
 sudo lxc-attach -n dagu -- dagu start provision -- \
-  MAC=52:54:00:12:34:56 OS=almalinux100 BMC_URL=https://10.0.10.1:8443 &
+  MAC=52:54:00:12:34:56 OS=almalinux100 BMC_URL=https://10.0.10.1:8443 \
+  IPV4_ADDR=10.0.20.10 PREFIX_LENGTH=24 GATEWAY=10.0.20.1 DNS=10.0.10.61 &
 sudo lxc-attach -n dagu -- dagu start provision -- \
-  MAC=52:54:00:12:34:57 OS=debian13 BMC_URL=https://10.0.10.1:8444 &
+  MAC=52:54:00:12:34:57 OS=debian13 BMC_URL=https://10.0.10.1:8444 \
+  IPV4_ADDR=10.0.20.11 PREFIX_LENGTH=24 GATEWAY=10.0.20.1 DNS=10.0.10.61 &
 wait
 ```
 
@@ -196,7 +201,8 @@ with Ubuntu.
 
 ```
 sudo lxc-attach -n dagu -- dagu start provision -- \
-  MAC=52:54:00:12:34:57 OS=ubuntu2404 BMC_URL=https://10.0.10.1:8444
+  MAC=52:54:00:12:34:57 OS=ubuntu2404 BMC_URL=https://10.0.10.1:8444 \
+  IPV4_ADDR=10.0.20.11 PREFIX_LENGTH=24 GATEWAY=10.0.20.1 DNS=10.0.10.61
 ```
 
 Runs and their step logs are in the web UI at `http://10.0.10.51:8080`. A
@@ -207,7 +213,8 @@ the run's output, stops one.
 Each step is one `driver/` script run once; dagu only orders, waits and
 retries. A step's `run:` line is also the command to run it by hand: on the
 host, from the repository root, set the DAG's `env:` values with `driver` for
-`/opt/driver` and `bmc/redfish-password` for the password file. `deregister.py`
+`/opt/driver`, `bmc/redfish-password` for the password file and your public
+key for `/etc/driver/ssh-key.pub`. `deregister.py`
 also cancels a pending install before it runs. See `--help` on each script for
 the flags.
 
@@ -231,6 +238,11 @@ curl -I http://10.0.10.41/images/debian/13/install.amd/linux
 # the guest's power state through its BMC
 python3 driver/redfish.py power --server https://10.0.10.1:8443 --username admin \
   --password-file bmc/redfish-password --insecure --expect On
+```
+
+```
+# the installed node, at its address on svc0: its one NIC is net0, in bond0
+ssh root@10.0.20.10 ip -brief address
 ```
 
 During the install, watch the serial console (`journalctl -fu

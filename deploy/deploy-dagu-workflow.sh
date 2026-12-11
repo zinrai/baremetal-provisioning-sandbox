@@ -1,6 +1,7 @@
 #!/bin/sh
 # Deploy the provisioning workflow (dags/, the driver/ scripts its steps run,
-# and the Redfish password they read) into the dagu container.
+# the Redfish password they read, and the SSH public key they authorize on
+# the nodes) into the dagu container.
 #
 # Lifecycle split: Ansible owns dagu itself (binary, config, systemd unit).
 # This owns the workflow, which changes with what is under test. dagu rereads
@@ -25,4 +26,6 @@ sudo mkdir -p "$ROOTFS/opt/driver" "$ROOTFS/etc/driver"
 sudo rsync -a --chown=0:0 --chmod=go-w --delete --exclude __pycache__ "$SRC/driver/" "$ROOTFS/opt/driver/"
 sudo rsync -a --chown=0:0 --chmod=go-w --delete "$SRC/dags/" "$ROOTFS/etc/dagu/dags/"
 sudo install -m 0600 "$SRC/bmc/redfish-password" "$ROOTFS/etc/driver/redfish-password"
+# Your key, not one made for the lab: it is you who logs in to the nodes.
+sudo install -m 0644 "$HOME/.ssh/id_ed25519.pub" "$ROOTFS/etc/driver/ssh-key.pub"
 echo "deployed dags/ and driver/ to dagu"
